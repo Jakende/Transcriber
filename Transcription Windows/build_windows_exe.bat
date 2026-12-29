@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
-    py -3 -m venv .venv
+    call create_windows_venv.bat
     if errorlevel 1 goto error
 )
 

@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-py -3 -m venv .venv
+call create_windows_venv.bat
 if errorlevel 1 goto error
 
 call .venv\Scripts\activate.bat
@@ -25,6 +25,6 @@ exit /b 0
 :error
 echo.
 echo Installation failed.
-echo Make sure Python 3.10+ is installed and an internet connection is available.
+echo Make sure 64-bit Python 3.11 is installed and an internet connection is available.
 pause
 exit /b 1

@@ -27,7 +27,7 @@ Windows-Desktop-App für lokale Audio- und Video-Transkription mit dem Funktions
 
 Für normale Nutzer:innen: `Transcription-Windows-Setup-v2.1.exe` aus dem GitHub-Release laden und ausführen. Der Installer richtet die App im Startmenü ein und kann optional eine Desktop-Verknüpfung anlegen.
 
-Für lokale Entwicklung werden Windows 10 oder neuer sowie Python 3.10+ benötigt:
+Für lokale Entwicklung werden Windows 10 oder neuer sowie Python 3.11 (64 Bit) benötigt:
 
 ```bat
 install_windows.bat
