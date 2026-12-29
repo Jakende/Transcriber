@@ -40,7 +40,7 @@ done
 
 cd "${ROOT_DIR}"
 
-if pgrep -x "${PRODUCT_NAME}" >/dev/null 2>&1; then
+if [[ "${RUN_MODE}" != "no-run" ]] && pgrep -x "${PRODUCT_NAME}" >/dev/null 2>&1; then
   pkill -x "${PRODUCT_NAME}" || true
 fi
 

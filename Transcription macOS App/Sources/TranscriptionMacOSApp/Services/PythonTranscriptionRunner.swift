@@ -43,7 +43,7 @@ final class PythonTranscriptionRunner {
     ) async throws {
         try validateTranscriptionResources(for: settings.model)
         var arguments = ["--mode", "transcribe", "--language", settings.language.rawValue, "--model", settings.model.rawValue]
-        arguments += ["--speaker-range", settings.speakerRange.rawValue, "--cluster-threshold", String(settings.separation.threshold)]
+        arguments += ["--speaker-range", settings.speakerRange == .exact ? "\(settings.exactCount)-\(settings.exactCount)" : settings.speakerRange.rawValue, "--cluster-threshold", String(settings.separation.threshold)]
         if settings.includeTimecodes { arguments.append("--timecodes") }
         if settings.diarizationEnabled { arguments.append("--diarize") }
         if let prompt = GlossaryStore.prompt() { arguments += ["--prompt", prompt] }
@@ -71,6 +71,74 @@ final class PythonTranscriptionRunner {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(records).write(to: url, options: .atomic)
         return url
+    }
+
+    func references(_ items: [VoiceReference], progress: @escaping @MainActor (String) -> Void) async throws -> VoiceLibrary.Samples {
+        struct Response: Decodable {
+            let samples: VoiceLibrary.Samples?
+            let error: String?
+        }
+        let data = try await helperRequest("references", payload: items, progress: progress)
+        let response = try JSONDecoder().decode(Response.self, from: data)
+        guard let samples = response.samples, Set(samples.keys) == Set(items.map(\.id)) else {
+            throw VoiceLibrary.error(response.error ?? "Unvollständige Referenzen.")
+        }
+        return samples
+    }
+
+    func relink(in folder: URL, progress: @escaping @MainActor (String) -> Void) async throws -> (Int, [String]) {
+        struct Report: Decodable {
+            let count: Int?
+            let issues: [String]?
+            let error: String?
+        }
+        let data = try await helperRequest("relink", payload: ["folder": folder.path], progress: progress)
+        let report = try JSONDecoder().decode(Report.self, from: data)
+        if let message = report.error { throw VoiceLibrary.error(message) }
+        return (report.count ?? 0, report.issues ?? [])
+    }
+
+    func scanVoices(in folder: URL, progress: @escaping @MainActor (String) -> Void) async throws -> VoiceScan {
+        struct Request: Encodable {
+            let folder: String
+            let extensions = MediaFileSupport.audioExtensions.union(MediaFileSupport.videoExtensions)
+        }
+        let data = try await helperRequest("scan", payload: Request(folder: folder.path), progress: progress)
+        if let message = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] {
+            throw VoiceLibrary.error(message)
+        }
+        return try JSONDecoder().decode(VoiceScan.self, from: data)
+    }
+
+    private func helperRequest<T: Encodable>(_ mode: String, payload: T, progress: @escaping @MainActor (String) -> Void) async throws -> Data {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let input = dir.appendingPathComponent("request.json")
+        try JSONEncoder().encode(payload).write(to: input)
+        try await execute(arguments: ["--mode", mode, "--document", input.path],
+                          onEvent: { event in if let message = event.message { progress(message) } },
+                          onDiagnostic: { _ in })
+        if cancellationRequested { throw CancellationError() }
+        return try Data(contentsOf: dir.appendingPathComponent("request.result"))
+    }
+
+    func updateVoice(_ document: TranscriptDocument, label: String, remove: Bool) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try JSONEncoder().encode(document).write(to: url, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var failure: String?
+        do {
+            try await execute(
+                arguments: ["--mode", remove ? "forget" : "enroll", "--document", url.path, "--label", label],
+                onEvent: { if $0.type == "fatal_error" { failure = $0.message } },
+                onDiagnostic: { _ in }
+            )
+            if cancellationRequested { throw CancellationError() }
+        } catch {
+            if let failure { throw NSError(domain: "Voice", code: 1, userInfo: [NSLocalizedDescriptionKey: failure]) }
+            throw error
+        }
     }
 
     func extractGlossary(documentURL: URL) async throws -> [GlossaryCandidate] {

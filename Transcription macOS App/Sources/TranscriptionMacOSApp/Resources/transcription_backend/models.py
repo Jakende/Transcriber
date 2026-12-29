@@ -44,6 +44,7 @@ class TranscriptDocument:
     diarization: bool = False
     speaker_model: str | None = None
     speaker_names: dict[str, str] = field(default_factory=dict)
+    speaker_suggestions: dict[str, str] = field(default_factory=dict)
     speaker_regions: list[SpeakerRegion] = field(default_factory=list)
     segments: list[TranscriptSegment] = field(default_factory=list)
     outputs: dict[str, str] = field(default_factory=dict)

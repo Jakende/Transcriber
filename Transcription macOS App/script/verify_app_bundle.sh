@@ -18,6 +18,7 @@ REQUIRED_PATHS=(
   "${RESOURCE_DIR}/models/ggml-small.bin"
   "${RESOURCE_DIR}/models/ggml-medium.bin"
   "${RESOURCE_DIR}/models/ggml-large-v3-turbo.bin"
+  "${RESOURCE_DIR}/models/speaker/voxceleb_resnet293_LM.onnx"
   "${RESOURCE_DIR}/models/speaker/spkrec-ecapa-voxceleb/hyperparams.yaml"
 )
 
@@ -45,6 +46,8 @@ DYLD_LIBRARY_PATH="${RESOURCE_DIR}/lib" "${RESOURCE_DIR}/bin/whisper-cli" --vers
 "${RESOURCE_DIR}/bin/deno" --version >/dev/null
 PYTHONDONTWRITEBYTECODE=1 "${RESOURCE_DIR}/python-runtime/bin/python3" -m yt_dlp --version >/dev/null
 HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 "${RESOURCE_DIR}/python-runtime/bin/python3" - <<'PY'
+import onnxruntime
+from pyannote.audio import Pipeline
 import numpy
 import soundfile
 import spacy

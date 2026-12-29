@@ -149,14 +149,11 @@ final class YouTubeDownloadCoordinator: ObservableObject {
             if cancellationRequested { throw YouTubeDownloadError.cancelled }
 
             let minimumCapacity: Int64 = keepVideo ? 500_000_000 : 100_000_000
-            let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            if let capacity = values?.volumeAvailableCapacityForImportantUsage, capacity < minimumCapacity {
+            if let capacity = DownloadStorage.capacity(at: directory), capacity < minimumCapacity {
                 throw YouTubeDownloadError.insufficientSpace
             }
 
-            let work = FileManager.default.temporaryDirectory
-                .appendingPathComponent("youtube-download-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            let work = try DownloadStorage.workspace(in: directory)
             defer { try? FileManager.default.removeItem(at: work) }
 
             phase = keepVideo ? "Video und Audio werden geladen …" : "Audio wird geladen …"

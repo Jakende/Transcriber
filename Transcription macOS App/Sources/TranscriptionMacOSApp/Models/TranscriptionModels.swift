@@ -32,6 +32,7 @@ enum WhisperModel: String, CaseIterable, Identifiable, Codable {
 
 enum SpeakerRange: String, CaseIterable, Identifiable, Codable {
     case automatic = "auto"
+    case exact = "exact"
     case exactlyTwo = "2-2"
     case twoToFour = "2-4"
     case fourToSix = "4-6"
@@ -42,6 +43,7 @@ enum SpeakerRange: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .automatic: return "Automatisch"
+        case .exact: return "Genau …"
         case .exactlyTwo: return "Genau 2"
         case .twoToFour: return "2–4"
         case .fourToSix: return "4–6"
@@ -147,6 +149,7 @@ struct TranscriptionSettings {
     var includeTimecodes: Bool
     var diarizationEnabled: Bool
     var speakerRange: SpeakerRange
+    var exactCount: Int = 2
     var separation: SeparationPreset
     var outputFormats: Set<OutputFormat>
     var outputFolder: URL?
@@ -207,6 +210,7 @@ struct TranscriptDocument: Codable, Identifiable, Equatable {
     var timecodes: Bool
     var diarization: Bool
     var speakerModel: String?
+    var speakerSuggestions: [String: String]? = nil
     var speakerNames: [String: String]
     var speakerRegions: [SpeakerRegion]
     var segments: [TranscriptSegment]
@@ -219,6 +223,7 @@ struct TranscriptDocument: Codable, Identifiable, Equatable {
         case sourceFile = "source_file"
         case fpsTimecode = "fps_timecode"
         case speakerModel = "speaker_model"
+        case speakerSuggestions = "speaker_suggestions"
         case speakerNames = "speaker_names"
         case speakerRegions = "speaker_regions"
     }

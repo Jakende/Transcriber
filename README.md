@@ -5,21 +5,6 @@
 
 Local audio and video transcription for macOS and Windows. Transcriber combines Whisper transcription, optional speaker diarization, a transcript editor, podcast and YouTube import, and Obsidian-ready exports in native desktop apps.
 
-## Rust macOS application — Work in progress
-
-**The Rust rewrite is work in progress and is not yet fully working. The existing
-macOS (Swift/Python) and Windows applications are the fully working versions.
-Use the stable releases for everyday work.**
-
-The independent [Rust macOS application](Transcription%20Rust/README.md) lives in
-`Transcription Rust/`. It runs local Whisper and ECAPA-TDNN inference without a
-Python or ffmpeg runtime, and automatically reuses compatible existing Whisper
-models instead of downloading duplicate weights. Its README documents supported
-formats, differences from the original apps, build commands, and model discovery.
-The 0.2 work-in-progress port adds Silero, multilingual entity analysis, podcast
-batches, Keychain reuse, Rust MP3 encoding and YouTube MP4 muxing.
-[Workflow coverage and remaining limits](Transcription%20Rust/PARITY.md).
-
 ## Download
 
 Get the current version from the [GitHub Releases page](https://github.com/Jakende/Transcriber/releases/latest).

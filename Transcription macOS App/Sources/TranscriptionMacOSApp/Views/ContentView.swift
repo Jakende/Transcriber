@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage("transcription.model") private var modelRaw = WhisperModel.turbo.rawValue
     @AppStorage("transcription.timecodes") private var includeTimecodes = true
     @AppStorage("transcription.diarization") private var diarizationEnabled = true
+    @AppStorage("transcription.exactCount") private var exactCount = 2
     @AppStorage("transcription.speakerRange") private var speakerRangeRaw = SpeakerRange.automatic.rawValue
     @AppStorage("transcription.separation") private var separationRaw = SeparationPreset.normal.rawValue
     @AppStorage("transcription.outputVTT") private var outputVTT = false
@@ -19,10 +20,12 @@ struct ContentView: View {
     @AppStorage("transcription.useSourceFolder") private var useSourceFolder = true
     @State private var outputFolder: URL?
     @State private var dropTargeted = false
+    @State private var repairReport = ""
     @State private var resultSearch = ""
     @AppStorage("transcription.showArchivedResults") private var showArchivedResults = false
     @State private var pendingResultDeletion: TranscriptionResult?
     @State private var showDiagnostics = false
+    @State private var showVoices = false
     @State private var showGlossaryManager = false
     @State private var showMediaBrowser = false
 
@@ -36,6 +39,10 @@ struct ContentView: View {
         } detail: {
             detail
         }
+        .disabled(controller.repairing)
+        .alert("Dateiverknüpfungen", isPresented: Binding(get: { !repairReport.isEmpty }, set: { if !$0 { repairReport = "" } })) {
+            Button("OK") { repairReport = "" }
+        } message: { Text(repairReport) }
         .alert(item: $pendingResultDeletion) { result in
             Alert(
                 title: Text("Bearbeitungsstand in den Papierkorb bewegen?"),
@@ -46,6 +53,7 @@ struct ContentView: View {
                 secondaryButton: .cancel()
             )
         }
+        .sheet(isPresented: $showVoices) { VoiceManagerView().environmentObject(controller) }
         .sheet(isPresented: $showDiagnostics) {
             DiagnosticsView(runner: controller.runner)
         }
@@ -111,31 +119,45 @@ struct ContentView: View {
             }
         }
         .padding()
-        .navigationSplitViewColumnWidth(min: 330, ideal: 380)
+        .navigationSplitViewColumnWidth(min: 292, ideal: 330, max: 410)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor, lineWidth: 2)
+                .padding(6).opacity(dropTargeted ? 1 : 0).allowsHitTesting(false)
+                .feedback(for: dropTargeted)
+        }
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $dropTargeted, perform: receiveDrop)
     }
 
     private var detail: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
+        GeometryReader { bounds in
+            let compact = bounds.size.width < 630
+            let short = bounds.size.height < 705
+            VStack(alignment: .leading, spacing: short ? 10 : 16) {
                 HStack {
-                    Text("Transcription macOS").font(.title2.bold())
+                    Text("Transkription").font(.title2.bold())
                     Spacer()
-                    Button("Wörterbuch") { showGlossaryManager = true }
-                    Button("System prüfen") { showDiagnostics = true }
+                    Button("Stimmprofile") { showVoices = true }.disabled(controller.isRunning)
+                    if compact {
+                        Menu("Mehr") {
+                            Button("Wörterbuch") { showGlossaryManager = true }
+                            Button("System prüfen") { showDiagnostics = true }
+                        }.fixedSize()
+                    } else {
+                        Button("Wörterbuch") { showGlossaryManager = true }
+                        Button("System prüfen") { showDiagnostics = true }
+                    }
                 }
-                Text("Lokale Transkription mit Sprechererkennung und vollständiger Nachbearbeitung.")
-                    .foregroundStyle(.secondary)
+                settingsPanel(compact: compact, short: short)
+                runBar
+                Divider()
+                if controller.results.isEmpty { logPanel } else { resultAndLogPanel }
             }
-            settingsPanel
-            runBar
-            if controller.results.isEmpty { logPanel } else { resultAndLogPanel }
+            .padding(short || compact ? 14 : 22)
         }
-        .padding(28)
     }
 
-    private var settingsPanel: some View {
-        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 12) {
+    private func settingsPanel(compact: Bool, short: Bool) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: compact ? 10 : 18, verticalSpacing: short ? 7 : 10) {
             GridRow {
                 Text("Sprache")
                 HStack {
@@ -164,7 +186,16 @@ struct ContentView: View {
                     }
                     .labelsHidden()
                     .disabled(!diarizationEnabled)
-                }
+                    if speakerRangeRaw == SpeakerRange.exact.rawValue {
+                        TextField("Anzahl", value: $exactCount, format: .number.grouping(.never))
+                            .frame(width: 48)
+                            .transition(.opacity)
+                            .disabled(!diarizationEnabled)
+                        Stepper("Personen", value: $exactCount, in: 1...Int.max)
+                            .labelsHidden()
+                            .disabled(!diarizationEnabled)
+                    }
+                }.feedback(for: speakerRangeRaw)
             }
             GridRow {
                 Text("Trennung")
@@ -174,19 +205,15 @@ struct ContentView: View {
                     }
                     .labelsHidden()
                     .disabled(!diarizationEnabled)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             GridRow {
                 Text("Ausgaben")
-                HStack(spacing: 14) {
-                    Toggle("Markdown", isOn: $outputMarkdown)
-                    Toggle("VTT", isOn: $outputVTT)
-                    Toggle("SRT", isOn: $outputSRT)
-                    Toggle("TXT", isOn: $outputTXT)
-                    Toggle("CSV", isOn: $outputCSV)
-                    Toggle("Zeitcodes", isOn: $includeTimecodes)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { outputOptions }.fixedSize()
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 6) {
+                        outputOptions
+                    }
                 }
             }
             GridRow {
@@ -194,7 +221,7 @@ struct ContentView: View {
                 HStack {
                     Toggle("Neben Quelldatei", isOn: $useSourceFolder)
                     if !useSourceFolder {
-                        Text(outputFolder?.path ?? "Kein Ziel gewählt").foregroundStyle(.secondary).lineLimit(1)
+                        Text(outputFolder?.path ?? "Kein Ziel gewählt").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(outputFolder?.path ?? "")
                         Spacer()
                         Button("Ordner wählen") { selectOutputFolder() }
                     }
@@ -202,19 +229,34 @@ struct ContentView: View {
             }
         }
         .disabled(controller.isRunning)
-        .padding(18)
+        .padding(short || compact ? 10 : 16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder private var outputOptions: some View {
+        Toggle("Markdown", isOn: $outputMarkdown)
+        Toggle("VTT", isOn: $outputVTT)
+        Toggle("SRT", isOn: $outputSRT)
+        Toggle("TXT", isOn: $outputTXT)
+        Toggle("CSV", isOn: $outputCSV)
+        Toggle("Zeitcodes", isOn: $includeTimecodes)
     }
 
     private var runBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(selectionText).font(.headline)
+                Text(selectionText).font(.headline).lineLimit(1)
+                    .id(controller.files.count).transition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .feedback(for: controller.files.count)
                 Text(controller.progressLine).font(.caption).foregroundStyle(controller.isRunning ? .primary : .secondary).lineLimit(1)
-                if !controller.estimateLine.isEmpty {
-                    Text(controller.estimateLine).font(.caption2).foregroundStyle(.secondary)
+                if controller.isRunning {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("Verstrichen \(controller.elapsed(at: context.date)) · \(Int(controller.progressValue * 100)) %")
+                            .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    ProgressView(value: controller.progressValue).frame(maxWidth: 320)
                 }
-                if controller.isRunning { ProgressView(value: controller.progressValue).frame(maxWidth: 320) }
             }
             Spacer()
             if controller.isRunning {
@@ -224,35 +266,50 @@ struct ContentView: View {
                 controller.start(settings: settings)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!canRun || controller.isRunning)
+            .disabled(!canRun || controller.isRunning || (diarizationEnabled && speakerRangeRaw == "exact" && exactCount < 1))
         }
     }
 
     private var resultAndLogPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Ergebnisse").font(.headline)
+                Text("Ergebnisse (\(visibleResults.count))").font(.headline).fixedSize()
                 Spacer()
                 TextField("Ergebnisse durchsuchen", text: $resultSearch)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 230)
-                Toggle("Archiv anzeigen", isOn: $showArchivedResults)
-                    .toggleStyle(.checkbox)
+                Menu {
+                    Toggle("Archiv anzeigen", isOn: $showArchivedResults)
+                    Button("Ordner neu verknüpfen …", action: repairLinks).disabled(controller.isRunning)
+                } label: { Label("Optionen", systemImage: "slider.horizontal.3") }
+                .fixedSize()
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(visibleResults) { result in
                         HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            let reachable = FileManager.default.fileExists(atPath: result.sourceURL.path)
+                            Image(systemName: reachable ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                                .foregroundStyle(reachable ? Color.green : Color.orange)
+                                .accessibilityLabel(reachable ? "Quelle verfügbar" : "Quelle fehlt")
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(result.sourceURL.lastPathComponent).lineLimit(1)
+                                Text(result.sourceURL.lastPathComponent).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                    .help(result.sourceURL.path)
+                                Text((reachable ? "" : "Quelle fehlt · ") + result.sourceURL.deletingLastPathComponent().path)
+                                    .font(.callout).foregroundStyle(reachable ? Color.secondary : Color.primary)
+                                    .lineLimit(1).truncationMode(.middle).help(result.sourceURL.path)
                                 Text("\(result.segmentCount) Segmente · \(result.speakerCount) Sprecher · \(result.outputs.keys.sorted().joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button("Bearbeiten") { openEditor(result) }
-                            Button("Im Finder") { controller.reveal(result: result) }
+                            Button { controller.reveal(result: result) } label: {
+                                Label("Im Finder", systemImage: "folder").labelStyle(.iconOnly)
+                            }.help("Im Finder anzeigen")
                             Menu {
+                                if !reachable {
+                                    Button("Ordner neu verknüpfen …", action: repairLinks).disabled(controller.isRunning)
+                                }
                                 Button(controller.isArchived(result) ? "Aus Archiv holen" : "Archivieren") {
                                     controller.toggleArchive(result)
                                 }
@@ -271,13 +328,13 @@ struct ContentView: View {
                     }
                 }
             }
-            .frame(maxHeight: 280)
+            .frame(minHeight: 72, maxHeight: .infinity)
             if visibleResults.isEmpty {
                 Text(resultSearch.isEmpty ? "Keine Ergebnisse in dieser Ansicht." : "Keine passenden Ergebnisse gefunden.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            DisclosureGroup("Aktivität") { logContent.frame(minHeight: 120) }
+            DisclosureGroup("Aktivität") { logContent.frame(minHeight: 60, idealHeight: 100, maxHeight: 140) }
         }
     }
 
@@ -322,6 +379,7 @@ struct ContentView: View {
             includeTimecodes: includeTimecodes,
             diarizationEnabled: diarizationEnabled,
             speakerRange: SpeakerRange(rawValue: speakerRangeRaw) ?? .automatic,
+            exactCount: exactCount,
             separation: SeparationPreset(rawValue: separationRaw) ?? .normal,
             outputFormats: selectedFormats,
             outputFolder: useSourceFolder ? nil : outputFolder
@@ -387,6 +445,16 @@ struct ContentView: View {
             let result = try controller.importVTT(vttURL: vttURL, audioURL: audioPanel.url)
             openEditor(result)
         } catch { controller.appendLog(error.localizedDescription, kind: .error) }
+    }
+
+    private func repairLinks() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = "Neu verknüpfen"
+        panel.message = "Fehlende Quellen und zugehörige Exporte in diesem Ordner und seinen Unterordnern suchen. Eindeutige Treffer werden nach einer Sicherung verknüpft."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { repairReport = await controller.relink(in: url) }
     }
 
     private func openEditor(_ result: TranscriptionResult) {

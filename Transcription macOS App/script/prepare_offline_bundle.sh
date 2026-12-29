@@ -50,6 +50,9 @@ download_verified() {
   fi
 }
 
+mkdir -p "${MODEL_DIR}/speaker"
+download_verified "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM/resolve/main/voxceleb_resnet293_LM.onnx" "${MODEL_DIR}/speaker/voxceleb_resnet293_LM.onnx" "dbb1ccc7754caff552ebc46347a51aaee2669bb24efc740e665d1a1133d20e98"
+
 download_model() {
   local name="$1"
   local expected="$2"

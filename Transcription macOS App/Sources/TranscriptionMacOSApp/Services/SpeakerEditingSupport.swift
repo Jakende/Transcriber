@@ -23,6 +23,8 @@ enum SpeakerEditingSupport {
         if document.speakerNames[target] == nil {
             document.speakerNames[target] = document.speakerNames[source] ?? target
         }
+        document.speakerSuggestions?.removeValue(forKey: source)
+        document.speakerSuggestions?.removeValue(forKey: target)
         document.speakerNames.removeValue(forKey: source)
         document.speakerRegions = coalesced(document.speakerRegions)
         document.diarization = !labels(in: document).isEmpty

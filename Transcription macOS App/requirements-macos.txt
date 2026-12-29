@@ -12,3 +12,6 @@ cmake==4.4.0
 yt-dlp[default]==2026.8.19
 de_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl
 en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+
+pyannote.audio==4.2.0
+onnxruntime==1.32.0

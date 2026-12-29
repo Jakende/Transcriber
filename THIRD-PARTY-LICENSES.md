@@ -22,3 +22,9 @@ Die macOS-App verarbeitet alle Medien lokal; die Windows-App lädt Whisper- und 
 - [Gyan FFmpeg Builds](https://www.gyan.dev/ffmpeg/builds/), GPL; Windows-Builds von FFmpeg, FFprobe und FFplay.
 
 Vor einer öffentlichen Weitergabe müssen diese Hinweise zusammen mit den vollständigen Lizenztexten des konkret erzeugten Bundles ausgeliefert und die jeweiligen Weitergabepflichten geprüft werden.
+
+## Lokale Sprecherverarbeitung unter macOS
+
+- [WeSpeaker ResNet293-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM), ONNX-Modell zur Stimmverifikation.
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT.
+- [pyannote.audio](https://github.com/pyannote/pyannote-audio) und separat bezogenes Modell [Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1).

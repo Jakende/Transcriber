@@ -279,13 +279,19 @@ struct MediaBrowserView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !message.isEmpty && feed != nil && source != .youtube { Text(message).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(folder?.path ?? "Kein Downloadordner gewählt").lineLimit(1)
-                    Text(source == .youtube ? "Audio wird als MP3 gespeichert." : "Nur ausgewählte Folgen werden geladen.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(folder?.path ?? "Kein Downloadordner gewählt")
+                    .lineLimit(1).truncationMode(.middle).help(folder?.path ?? "")
+                    .id(folder).transition(.opacity)
                 Spacer()
                 Button("Ordner wählen …") { chooseFolder() }.disabled(isRunning)
+            }.feedback(for: folder)
+            HStack {
+                Text(source == .youtube ? "Audio als MP3" : "Ausgewählt: \(selected.count)")
+                    .monospacedDigit().foregroundStyle(.secondary)
+                    .id(selected.count).transition(.opacity)
+                    .frame(minWidth: 120, alignment: .leading).feedback(for: selected.count)
+                Spacer()
                 Toggle("Danach transkribieren", isOn: $autoTranscribe).disabled(isRunning)
                 if podcastCoordinator.isRunning {
                     Button("Abbrechen", role: .destructive) { podcastCoordinator.cancel() }

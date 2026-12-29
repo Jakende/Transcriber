@@ -3,11 +3,12 @@ import Foundation
 
 @MainActor
 final class TranscriptionController: ObservableObject {
+    @Published var openEditors = Set<String>()
+    @Published var repairing = false
     @Published var files: [SelectedMediaFile] = []
     @Published var results: [TranscriptionResult] = []
     @Published var logEntries = [LogEntry(timestamp: Date(), message: "Bereit.", kind: .info)]
     @Published var progressLine = "Bereit"
-    @Published var estimateLine = ""
     @Published var progressValue = 0.0
     @Published var isRunning = false
     @Published private(set) var archivedResultIDs: Set<String> = []
@@ -84,7 +85,6 @@ final class TranscriptionController: ObservableObject {
         guard !selectedFiles.isEmpty, !settings.outputFormats.isEmpty, !isRunning else { return }
         activeFiles = selectedFiles
         progressValue = 0
-        estimateLine = ""
         startedAt = Date()
         progressLine = "Bereite Stapel vor …"
         isRunning = true
@@ -116,7 +116,6 @@ final class TranscriptionController: ObservableObject {
         runner.cancel()
         isRunning = false
         progressLine = "Abgebrochen"
-        estimateLine = ""
         appendLog("Verarbeitung abgebrochen; fertige Ergebnisse bleiben erhalten.", kind: .error)
     }
 
@@ -135,11 +134,34 @@ final class TranscriptionController: ObservableObject {
         return result
     }
 
+    func relink(in directory: URL) async -> String {
+        guard !isRunning, !runner.isRunning, !repairing, openEditors.isEmpty else {
+            return "Bitte zuerst die Bearbeitungsfenster schließen und laufende Vorgänge beenden."
+        }
+        repairing = true
+        let access = directory.startAccessingSecurityScopedResource()
+        defer {
+            if access { directory.stopAccessingSecurityScopedResource() }
+            results = runner.loadStoredResults()
+            repairing = false
+        }
+        do {
+            let (count, issues) = try await runner.relink(in: directory) { self.progressLine = "Prüfe " + $0 }
+            for issue in issues { appendLog(issue, kind: .info) }
+            progressLine = "Ordnersuche abgeschlossen"
+            return "\(count) Quellen neu verknüpft." + (issues.isEmpty ? "" : " \(issues.count) Hinweise unter „Aktivität“.")
+        } catch {
+            progressLine = "Ordnersuche fehlgeschlagen"
+            return error.localizedDescription
+        }
+    }
+
     func reveal(result: TranscriptionResult) {
-        if let path = result.outputs.values.first {
+        let paths = [result.outputs["markdown"]].compactMap { $0 } + Array(result.outputs.values) + [result.sourceURL.path]
+        if let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting([result.sourceURL])
+            appendLog("Keine verknüpfte Datei erreichbar. Bitte den Ordner neu verknüpfen.", kind: .error)
         }
     }
 
@@ -197,11 +219,8 @@ final class TranscriptionController: ObservableObject {
             let index = fileIndex(from: event.fileID)
             progressValue = (Double(index) + Double(event.percent ?? 0) / 100) / Double(max(1, activeFiles.count))
             progressLine = "Datei \(index + 1) von \(activeFiles.count): \(event.message ?? event.stage ?? "Verarbeitung")"
-            if let startedAt, progressValue > 0.02, progressValue < 1 {
-                let elapsed = Date().timeIntervalSince(startedAt)
-                let remaining = max(0, elapsed / progressValue - elapsed)
-                estimateLine = "Verstrichen \(duration(elapsed)) · etwa \(duration(remaining)) verbleibend"
-            }
+        case "diagnostic":
+            if let message = event.message { appendLog(message, kind: .info) }
         case "result":
             guard let source = event.sourcePath, let document = event.documentPath else { return }
             let result = TranscriptionResult(
@@ -213,13 +232,14 @@ final class TranscriptionController: ObservableObject {
             )
             upsert(result)
             appendLog("Gespeichert: \(result.sourceURL.lastPathComponent)", kind: .success)
+        case "warning":
+            appendLog("Hinweis: " + (event.message ?? ""), kind: .error)
         case "file_error", "fatal_error":
             appendLog(event.message ?? "Unbekannter Fehler", kind: .error)
         case "cancelled":
             progressLine = "Abgebrochen"
         case "batch_complete":
             progressLine = "\(event.succeeded ?? 0) abgeschlossen, \(event.failed ?? 0) fehlgeschlagen"
-            estimateLine = ""
         default: break
         }
     }
@@ -237,7 +257,8 @@ final class TranscriptionController: ObservableObject {
         }
     }
 
-    private func duration(_ seconds: TimeInterval) -> String {
+    func elapsed(at date: Date) -> String {
+        let seconds = date.timeIntervalSince(startedAt ?? date)
         let value = max(0, Int(seconds.rounded()))
         return value >= 3600 ? String(format: "%d:%02d:%02d", value / 3600, (value % 3600) / 60, value % 60) : String(format: "%02d:%02d", value / 60, value % 60)
     }

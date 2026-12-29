@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
+import warnings
+
 import numpy as np
 import soundfile as sf
 import torch
@@ -85,29 +87,33 @@ def _windows(start: float, end: float, size: float = 1.5, hop: float = 0.75) -> 
     return result
 
 
-def _embed(waveform: torch.Tensor, sample_rate: int, windows: list[tuple[float, float]], model_root: Path) -> np.ndarray:
+def _embed(waveform: torch.Tensor, sample_rate: int, windows: list[tuple[float, float]], model_root: Path, progress=None) -> np.ndarray:
     encoder = _get_embedder(model_root)
     embeddings = []
     with torch.no_grad():
-        for start, end in windows:
+        for i, (start, end) in enumerate(windows, 1):
             chunk = waveform[:, max(0, int(start * sample_rate)):min(waveform.shape[1], int(end * sample_rate))]
             minimum = int(0.2 * sample_rate)
             if chunk.shape[1] < minimum:
                 chunk = torch.nn.functional.pad(chunk, (0, minimum - chunk.shape[1]))
             embeddings.append(encoder.encode_batch(chunk).squeeze().detach().cpu().numpy())
+            if progress and (i % 16 == 0 or i == len(windows)):
+                progress(10 + 21 * i / len(windows), f"ECAPA · CPU · {i}/{len(windows)}")
     return np.asarray(embeddings)
 
 
 def _cluster(embeddings: np.ndarray, fixed_speakers: int | None, threshold: float) -> np.ndarray:
     from sklearn.cluster import AgglomerativeClustering, SpectralClustering
 
-    if len(embeddings) == 1:
-        return np.zeros(1, dtype=int)
+    if fixed_speakers == 1 or len(embeddings) == 1:
+        return np.zeros(len(embeddings), dtype=int)
     normalized = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-9)
     affinity = np.clip(normalized @ normalized.T, 0.0, 1.0)
     distance = 1.0 - affinity
     np.fill_diagonal(distance, 0.0)
 
+    if fixed_speakers == len(embeddings):
+        return np.arange(len(embeddings))
     if fixed_speakers and 1 < fixed_speakers < len(embeddings):
         return SpectralClustering(
             n_clusters=fixed_speakers,
@@ -142,6 +148,7 @@ def diarize_audio(
     min_speakers: int = 0,
     max_speakers: int = 0,
     threshold: float = 0.5,
+    progress=None,
 ) -> list[SpeakerRegion]:
     waveform, sample_rate = _load_audio_16k(wav_path)
     speech_regions = _speech_regions(waveform)
@@ -157,14 +164,22 @@ def diarize_audio(
     if not windows:
         return []
 
-    embeddings = _embed(waveform, sample_rate, windows, model_root)
+    embeddings = _embed(waveform, sample_rate, windows, model_root, progress)
     fixed = min_speakers if min_speakers > 0 and min_speakers == max_speakers else None
-    labels = _cluster(embeddings, fixed, threshold)
+    labels = _cluster(embeddings, 1 if fixed == 1 else None, threshold)
     found = len(set(int(label) for label in labels))
     if max_speakers > 0 and found > max_speakers:
         labels = _cluster(embeddings, max_speakers, threshold)
     elif min_speakers > 0 and found < min_speakers and len(embeddings) >= min_speakers:
-        labels = _cluster(embeddings, min_speakers, threshold)
+        if not fixed:
+            labels = _cluster(embeddings, min_speakers, threshold)
+        elif fixed <= len(speech_regions):
+            # Try the requested count only if distinct speech turns support it.
+            candidate = _cluster(embeddings, fixed, threshold)
+            centers = np.stack([embeddings[candidate == k].mean(0) for k in np.unique(candidate)])
+            centers /= np.linalg.norm(centers, axis=1, keepdims=True) + 1e-9
+            if np.max(centers @ centers.T - np.eye(len(centers))) < 0.65:
+                labels = candidate
 
     labels_by_region: dict[int, list[int]] = {}
     for index, label in zip(region_indexes, labels):
@@ -181,7 +196,7 @@ def diarize_audio(
     for region in regions:
         totals[region.speaker] = totals.get(region.speaker, 0.0) + region.end - region.start
     reliable = {speaker for speaker, duration in totals.items() if duration >= 2.0}
-    if reliable:
+    if reliable and not fixed:
         for region in regions:
             if region.speaker not in reliable:
                 midpoint = (region.start + region.end) / 2
@@ -216,3 +231,86 @@ def parse_speaker_range(value: str) -> tuple[int, int]:
         return max(0, int(minimum)), max(0, int(maximum))
     except (ValueError, TypeError):
         raise ValueError(f"Ungültiger Sprecherbereich: {value}") from None
+
+
+def single_speaker_regions(tokens):
+    # Keep speech intervals separate so references do not include long silences.
+    regions = []
+    for token in tokens:
+        if not token.text.strip() or token.end <= token.start:
+            continue
+        if regions and token.start <= regions[-1].end + 0.8:
+            regions[-1].end = max(regions[-1].end, token.end)
+        else:
+            regions.append(SpeakerRegion(token.start, token.end, "SPEAKER_00"))
+    return regions
+
+
+def community_regions(wav, directory, minimum, maximum, progress=None, report=None):
+    from pyannote.audio import Pipeline
+
+    pipeline = Pipeline.from_pretrained(str(directory))
+    waveform, rate = _load_audio_16k(wav)
+    audio = {"waveform": waveform, "sample_rate": rate}
+    report = report or (lambda message: None)
+    backend = "CPU"
+    seen = set()
+
+    def hook(step, artifact=None, *, completed=None, total=None, **kwargs):
+        if not progress:
+            return
+        if step == "discrete_diarization":
+            progress(34, f"Zuordnung · {backend}")
+        elif step in ("segmentation", "embeddings") and total and completed is not None:
+            start, span, title = ((10, 7, "Sprachabschnitte") if step == "segmentation"
+                                  else (17, 16, "Stimmmerkmale"))
+            done = min(total, completed)
+            progress(start + span * done / total, f"{title} · {backend} · {done}/{total}")
+
+    def run():
+        if minimum == maximum and minimum:
+            if minimum > 1:
+                estimate = pipeline(audio, hook=hook).exclusive_speaker_diarization
+                if len(estimate.labels()) <= minimum:
+                    return estimate
+                if progress:
+                    progress(34, f"Vorgabe anwenden · {backend}")
+            options = {"num_speakers": minimum}
+        else:
+            options = {}
+            if minimum:
+                options["min_speakers"] = minimum
+            if maximum:
+                options["max_speakers"] = maximum
+        return pipeline(audio, hook=hook, **options).exclusive_speaker_diarization
+
+    with warnings.catch_warnings():
+        original = warnings.showwarning
+
+        def show(message, category, filename, lineno, file=None, line=None):
+            if filename.endswith("pyannote/audio/models/blocks/pooling.py") and "degrees of freedom" in str(message):
+                key = "Kurzes Sprachfenster mit zu wenigen Messwerten für die Streuung."
+            elif filename.endswith("torchaudio/compliance/kaldi.py") and "was resized" in str(message):
+                key = "TorchAudio hat die Puffergröße für die Merkmalsanalyse angepasst."
+            else:
+                return original(message, category, filename, lineno, file, line)
+            if key not in seen:
+                report("Hinweis · " + key)
+                seen.add(key)
+
+        warnings.showwarning = show
+        result = None
+        if torch.backends.mps.is_available():
+            try:
+                pipeline.to(torch.device("mps"))
+                backend = "MPS"
+                report("Community-1 · Apple GPU (MPS) mit CPU-Unterstützung")
+                result = run()
+            except (RuntimeError, NotImplementedError, TypeError, ValueError) as error:
+                report(f"MPS fehlgeschlagen ({str(error)[:160]}). Neuer Versuch auf CPU.")
+                pipeline = Pipeline.from_pretrained(str(directory))
+                backend = "CPU"
+        if result is None:
+            report("Community-1 · CPU")
+            result = run()
+    return [SpeakerRegion(float(turn.start), float(turn.end), label) for turn, label in result]

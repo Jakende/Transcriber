@@ -30,6 +30,8 @@ struct TranscriptEditorWindow: View {
                 ProgressView("Transkript wird geöffnet …")
             }
         }
+        .onAppear { controller.openEditors.insert(documentPath) }
+        .onDisappear { controller.openEditors.remove(documentPath) }
         .task(id: documentPath) { loadDocument() }
     }
 

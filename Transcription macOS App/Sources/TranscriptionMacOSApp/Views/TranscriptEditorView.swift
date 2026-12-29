@@ -14,6 +14,8 @@ struct TranscriptEditorView: View {
     @Environment(\.undoManager) private var undoManager
     @State private var document: TranscriptDocument
     @State private var section: Section = .transcript
+    @State private var updatingVoice = false
+    @State private var deletingVoice: String?
     @State private var status = ""
     @State private var isSaving = false
     @State private var glossary: [GlossaryCandidate] = []
@@ -209,6 +211,25 @@ struct TranscriptEditorView: View {
         }
     }
 
+    private func updateVoice(_ label: String, name: String, remove: Bool = false) {
+        var snapshot = document
+        snapshot.speakerNames[label] = name
+        updatingVoice = true
+        status = "Stimmprofil wird bearbeitet …"
+        Task {
+            defer { updatingVoice = false }
+            do {
+                try await runner.updateVoice(snapshot, label: label, remove: remove)
+                if !remove {
+                    document.speakerNames[label] = name
+                    document.speakerSuggestions?.removeValue(forKey: label)
+                    scheduleAutosave()
+                }
+                status = remove ? "Stimmprofil gelöscht" : "Stimmprofil gespeichert"
+            } catch { status = "Fehler: \(error.localizedDescription)" }
+        }
+    }
+
     private var speakerEditor: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -222,7 +243,10 @@ struct TranscriptEditorView: View {
                         symbol: "person.2.slash"
                     )
                 }
+                Text("Nach der Hörprobe einen Namen eingeben und bestätigen. Nur bestätigte Aufnahmen ergänzen das lokale Profil dieses Namens.")
+                    .font(.caption)
                 ForEach(speakerLabels, id: \.self) { label in
+                    VStack(alignment: .leading) {
                     HStack(spacing: 12) {
                         Image(systemName: "person.wave.2")
                         TextField("Sprechername", text: speakerNameBinding(label)).frame(maxWidth: 320)
@@ -241,10 +265,30 @@ struct TranscriptEditorView: View {
                         Text(durationForSpeaker(label), format: .number.precision(.fractionLength(1)))
                         Text("Sek.").foregroundStyle(.secondary)
                     }
+                    HStack {
+                        if let suggestion = document.speakerSuggestions?[label] {
+                            Button("Vorschlag bestätigen: " + suggestion) { updateVoice(label, name: suggestion) }
+                        }
+                        Button("Name bestätigen und Profil speichern") {
+                            updateVoice(label, name: displayName(label).trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
+                        Button("Profil löschen …", role: .destructive) { deletingVoice = label }
+                    }
+                    .controlSize(.small)
+                    }
+                    .disabled(updatingVoice)
                     .padding(12)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
             }.padding(20)
+        }
+        .alert("Stimmprofil vollständig löschen?", isPresented: Binding(
+            get: { deletingVoice != nil }, set: { if !$0 { deletingVoice = nil } }
+        ), presenting: deletingVoice) { label in
+            Button("Löschen", role: .destructive) { updateVoice(label, name: displayName(label), remove: true) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { label in
+            Text("Alle lokalen Referenzen für " + displayName(label) + " werden gelöscht. Transkripte bleiben erhalten.")
         }
     }
 

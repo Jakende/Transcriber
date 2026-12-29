@@ -78,12 +78,10 @@ final class PodcastDownloadCoordinator: ObservableObject {
         guard episode.unavailableReason == nil, let sourceURL = episode.audioURL, let title = cleanTitle(episode.title) else {
             throw PodcastDownloadError.unavailableEpisode
         }
-        let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        if let capacity = values?.volumeAvailableCapacityForImportantUsage, capacity < 100_000_000 {
+        if let capacity = DownloadStorage.capacity(at: directory), capacity < 100_000_000 {
             throw PodcastDownloadError.insufficientSpace
         }
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("podcast-download-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let work = try DownloadStorage.workspace(in: directory)
         defer { try? FileManager.default.removeItem(at: work) }
         let source = work.appendingPathComponent("source")
         update(episode.id) { $0.phase = "Wird geladen"; $0.progress = 0.01 }

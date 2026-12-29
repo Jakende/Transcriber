@@ -57,6 +57,7 @@ def transcribe_words(
     output_prefix: Path,
     progress: ProgressCallback,
     prompt_text: str | None = None,
+    diagnostic=None,
 ) -> list[WordToken]:
     command = [
         str(whisper_cli), "-m", str(model_path), "-l", language,
@@ -74,6 +75,10 @@ def transcribe_words(
     )
     assert process.stdout is not None
     for line in process.stdout:
+        if diagnostic and "whisper_backend_init_gpu: using " in line:
+            diagnostic("Whisper · GPU " + line.split("using ", 1)[1].strip())
+        elif diagnostic and "whisper_backend_init: using " in line:
+            diagnostic("Whisper · CPU " + line.split("using ", 1)[1].strip())
         match = re.search(r"progress\s*=\s*(\d+)%", line)
         if match:
             progress(max(0, min(100, int(match.group(1)))), "Transkribiere …")
