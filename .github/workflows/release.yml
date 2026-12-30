@@ -105,6 +105,8 @@ jobs:
         working-directory: "Transcription Windows/dist"
         shell: powershell
         run: |
+          Copy-Item "transcription.exe" "Transcription-CLI-${env:RELEASE_TAG}.exe"
+          Get-FileHash "Transcription-CLI-${env:RELEASE_TAG}.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Transcription-CLI-${env:RELEASE_TAG}.exe" } | Set-Content -Encoding ascii "Transcription-CLI-${env:RELEASE_TAG}.exe.sha256"
           Copy-Item "Transcription Windows.exe" "Transcription-Windows-${env:RELEASE_TAG}.exe"
           Get-FileHash "Transcription-Windows-${env:RELEASE_TAG}.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Transcription-Windows-${env:RELEASE_TAG}.exe" } | Set-Content -Encoding ascii "Transcription-Windows-${env:RELEASE_TAG}.exe.sha256"
           Get-FileHash "Transcription-Windows-Setup-${env:RELEASE_TAG}.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Transcription-Windows-Setup-${env:RELEASE_TAG}.exe" } | Set-Content -Encoding ascii "Transcription-Windows-Setup-${env:RELEASE_TAG}.exe.sha256"
@@ -114,6 +116,8 @@ jobs:
         with:
           name: Transcription-Windows
           path: |
+            Transcription Windows/dist/Transcription-CLI-${{ env.RELEASE_TAG }}.exe
+            Transcription Windows/dist/Transcription-CLI-${{ env.RELEASE_TAG }}.exe.sha256
             Transcription Windows/dist/Transcription-Windows-${{ env.RELEASE_TAG }}.exe
             Transcription Windows/dist/Transcription-Windows-${{ env.RELEASE_TAG }}.exe.sha256
             Transcription Windows/dist/Transcription-Windows-Setup-${{ env.RELEASE_TAG }}.exe
@@ -144,6 +148,7 @@ jobs:
             Assets:
             - macOS SwiftUI app bundle (`Transcription-macOS-${{ env.RELEASE_TAG }}.zip.part-*`)
             - Windows setup wizard (`Transcription-Windows-Setup-${{ env.RELEASE_TAG }}.exe`)
+            - Windows CLI and MCP server (`Transcription-CLI-${{ env.RELEASE_TAG }}.exe`, also installed as `transcription.exe` by Setup)
             - Windows standalone executable (`Transcription-Windows-${{ env.RELEASE_TAG }}.exe`)
 
             Notes:
@@ -153,6 +158,8 @@ jobs:
           files: |
             release-assets/Transcription-macOS/Transcription-macOS-${{ env.RELEASE_TAG }}.zip.part-*
             release-assets/Transcription-macOS/Transcription-macOS-${{ env.RELEASE_TAG }}.zip.sha256
+            release-assets/Transcription-Windows/Transcription-CLI-${{ env.RELEASE_TAG }}.exe
+            release-assets/Transcription-Windows/Transcription-CLI-${{ env.RELEASE_TAG }}.exe.sha256
             release-assets/Transcription-Windows/Transcription-Windows-${{ env.RELEASE_TAG }}.exe
             release-assets/Transcription-Windows/Transcription-Windows-${{ env.RELEASE_TAG }}.exe.sha256
             release-assets/Transcription-Windows/Transcription-Windows-Setup-${{ env.RELEASE_TAG }}.exe

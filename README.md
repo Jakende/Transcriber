@@ -5,6 +5,10 @@
 
 Local audio and video transcription for macOS and Windows. Transcriber combines Whisper transcription, optional speaker diarization, a transcript editor, podcast and YouTube import, and Obsidian-ready exports in native desktop apps.
 
+## CLI and MCP
+
+[Command reference and agent setup](CLI.md) · Current builds include a local command-line interface and an MCP server over standard input/output. Start with `transcription --help` or `transcription mcp`. The Windows installer includes a separate console executable, also available from the [Windows build artifacts](https://github.com/Jakende/Transcriber/actions/workflows/build-windows.yml). Earlier release downloads may predate the CLI.
+
 ## Download
 
 Get the current version from the [GitHub Releases page](https://github.com/Jakende/Transcriber/releases/latest).

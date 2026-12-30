@@ -1,0 +1,32 @@
+name: CLI integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Transcription CLI/**"
+      - "Transcription Windows/**"
+      - "tests/check_*.py"
+      - ".github/workflows/cli-contract.yml"
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Test MCP and editing commands in a disposable library
+        run: python tests/check_cli_install.py python "Transcription CLI/transcription.py"
+      - name: Test live desktop integration
+        if: runner.os == 'Windows'
+        run: python tests/check_windows_bridge.py
+      - name: Compile preferences adapter
+        if: runner.os == 'macOS'
+        run: '"Transcription CLI/install-macos.sh" "$RUNNER_TEMP/cli"'
