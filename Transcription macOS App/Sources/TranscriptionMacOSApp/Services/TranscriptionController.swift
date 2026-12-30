@@ -31,6 +31,15 @@ final class TranscriptionController: ObservableObject {
         }
     }
 
+    func reloadLibrary() {
+        UserDefaults.standard.synchronize()
+        archivedResultIDs = ResultLibraryStore.archivedIDs()
+        results = runner.loadStoredResults()
+        files = PendingQueueStore.load()
+        lastArchiveBatch = lastArchiveBatch.intersection(archivedResultIDs)
+        progressLine = "Bibliothek aktualisiert"
+    }
+
     func addFiles(_ urls: [URL]) {
         var seen = Set(files.map { $0.url.standardizedFileURL })
         var additions: [SelectedMediaFile] = []
@@ -169,7 +178,25 @@ final class TranscriptionController: ObservableObject {
         archivedResultIDs.contains(result.id)
     }
 
+    @Published private(set) var lastArchiveBatch = Set<String>()
+
+    func archiveMissingSources(confirmed: Set<String>) {
+        let missing = ResultLibraryStore.missingSourceIDs(in: results, excluding: archivedResultIDs)
+        let batch = confirmed.intersection(missing)
+        guard !batch.isEmpty else { return }
+        lastArchiveBatch = batch
+        archivedResultIDs.formUnion(batch)
+        ResultLibraryStore.saveArchivedIDs(archivedResultIDs)
+    }
+
+    func undoArchiveBatch() {
+        archivedResultIDs.subtract(lastArchiveBatch)
+        lastArchiveBatch.removeAll()
+        ResultLibraryStore.saveArchivedIDs(archivedResultIDs)
+    }
+
     func toggleArchive(_ result: TranscriptionResult) {
+        lastArchiveBatch.remove(result.id)
         if archivedResultIDs.contains(result.id) {
             archivedResultIDs.remove(result.id)
         } else {
@@ -187,6 +214,7 @@ final class TranscriptionController: ObservableObject {
                     return
                 }
                 self.results.removeAll { $0.id == result.id }
+                self.lastArchiveBatch.remove(result.id)
                 self.archivedResultIDs.remove(result.id)
                 ResultLibraryStore.saveArchivedIDs(self.archivedResultIDs)
                 self.appendLog("Interner Bearbeitungsstand in den Papierkorb bewegt: \(result.sourceURL.lastPathComponent)", kind: .success)

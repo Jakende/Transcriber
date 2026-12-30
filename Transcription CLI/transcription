@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+if [ -e "$HERE/../python-runtime/bin/python3" ]; then
+  export TRANSCRIPTION_RESOURCES="$(cd "$HERE/.." && pwd -P)"
+else
+  export TRANSCRIPTION_RESOURCES="${TRANSCRIPTION_RESOURCES:-/Applications/Transcription macOS.app/Contents/Resources}"
+fi
+export PYTHONDONTWRITEBYTECODE=1 PYANNOTE_METRICS_ENABLED=0 PYTORCH_ENABLE_MPS_FALLBACK=1 HF_HUB_OFFLINE=1
+export DYLD_LIBRARY_PATH="$TRANSCRIPTION_RESOURCES/lib"
+exec "$TRANSCRIPTION_RESOURCES/python-runtime/bin/python3" -I -B -c 'import sys,runpy; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("transcription",run_name="__main__")' "$HERE" "$@"

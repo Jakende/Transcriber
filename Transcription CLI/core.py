@@ -6,7 +6,6 @@ import os
 import re
 import sys
 import tempfile
-import uuid
 from pathlib import Path
 from subprocess import run
 
@@ -71,6 +70,18 @@ def schema(func):
             spec["default"] = p.default
         if p.annotation is list:
             spec["items"] = {"type": "object" if k in ("operations", "references") else "string"}
+            if k == "operations":
+                spec["items"].update(required=["op"], properties={
+                    "op": {"enum": ["set", "insert", "delete", "split", "merge", "name", "assign",
+                                    "merge_speakers", "replace", "detect_languages", "metadata"]},
+                    **{field: {"type": "string"} for field in ("speaker", "segment", "text", "name", "language", "source", "target")},
+                    "segments": {"type": "array", "items": {"type": "string"}},
+                    "start": {"type": "number"}, "end": {"type": "number"}, "only_empty": {"type": "boolean"},
+                    "replacements": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "timecodes": {"type": "boolean"}, "fps_timecode": {"type": "integer"}, "podcast": {"type": "object"}
+                })
+            if k == "formats":
+                spec["items"]["enum"] = FORMATS
         properties[k] = spec
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 

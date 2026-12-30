@@ -112,6 +112,7 @@ if [[ "${COPY_OFFLINE_RESOURCES}" -eq 1 ]]; then
     fi
   done < <(find "${RESOURCES_DIR}" -type f -size -256c)
 fi
+"${ROOT_DIR}/../Transcription CLI/install-macos.sh" "${RESOURCES_DIR}/cli"
 cp "${ROOT_DIR}/../NOTICE" "${RESOURCES_DIR}/NOTICE"
 cp "${ROOT_DIR}/../THIRD-PARTY-LICENSES.md" "${RESOURCES_DIR}/THIRD-PARTY-LICENSES.md"
 python3 "${ROOT_DIR}/script/generate_app_icon.py" "${ICONSET_DIR}"

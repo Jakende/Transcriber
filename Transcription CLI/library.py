@@ -1,6 +1,7 @@
 """Transcript library, multi-operation edits and export."""
 import hashlib
 import math
+import uuid
 from datetime import datetime, timezone
 
 import core as c
@@ -48,12 +49,13 @@ def results(query: str = "", archived: str = "all", missing_only: bool = False, 
 def transcript(id: str, offset: int = 0, limit: int = 100, regions: bool = False, query: str = "", speaker: str = ""):
     """Read metadata, speaker suggestions and paginated segments. regions=true includes original speaker intervals."""
     file = job_file(id)
-    data = read(file)
+    raw = file.read_bytes()
+    data = c.json.loads(raw)
     if not regions:
         data.pop("speaker_regions", None)
     matches = [s for s in data.pop("segments") if query.casefold() in s["text"].casefold()
                and (not speaker or speaker == s.get("speaker"))]
-    return dict(data, revision=revision(file), segments=c.page(matches, offset, limit))
+    return dict(data, revision=hashlib.sha256(raw).hexdigest(), segments=c.page(matches, offset, limit))
 
 
 @tool("write")
@@ -63,6 +65,9 @@ def archive(ids: list, restore: bool = False):
     old = c.archived()
     new = old - keys if restore else old | keys
     c.set_archived(new)
+    batch = STATE / "archive.json"
+    if batch.exists():
+        save(batch, sorted(set(read(batch)) - keys))
     return {"changed": len(new ^ old)}
 
 
@@ -170,7 +175,7 @@ def apply(doc, op):
             if len(doc.segments) == before:
                 raise ValueError("Cannot split/merge this segment")
     elif kind == "insert":
-        doc.segments.append(app.TranscriptSegment(str(c.uuid.uuid4()), op["start"], op["end"], op["text"],
+        doc.segments.append(app.TranscriptSegment(str(uuid.uuid4()), op["start"], op["end"], op["text"],
                                                   op.get("speaker"), op.get("language")))
         doc.segments.sort(key=lambda s: s.start)
     elif kind == "assign":
@@ -218,6 +223,10 @@ def edit(id: str, operations: list, expected: str = "", preview: bool = False):
             raise ValueError("Invalid segment")
         if s.speaker:
             doc.speaker_names.setdefault(s.speaker, s.speaker)
+    if doc.podcast is not None:
+        for key in ("feed_url", "show_title", "episode_title", "downloaded_at", "audio_url", "categories"):
+            if not isinstance(doc.podcast.get(key), list if key == "categories" else str):
+                raise ValueError(f"Missing podcast field {key}")
     if not all(isinstance(v, str) and v.strip() for v in doc.speaker_names.values()):
         raise ValueError("Invalid speaker name")
     doc.diarization = bool(doc.speaker_names)
@@ -268,3 +277,70 @@ def glossary_update(add: list = [], remove: list = [], import_file: str = "", ex
 def glossary_candidates(id: str):
     """Extract suggested names and terms from a stored transcript."""
     return app.glossary_candidates(document.read_document(job_file(id)))
+
+
+@tool()
+def backups(id: str, version: str = ""):
+    """List GUI backup versions or fetch a specific snapshot by its timestamp."""
+    file = job_file(id)
+    versions = {p.stem: p for p in (c.ROOT / "Backups" / file.name).glob("*.json") if not p.is_symlink()}
+    return read(versions[version]) if version else sorted(versions, reverse=True)
+
+
+@tool("write")
+def restore_backup(id: str, version: str, confirm: bool):
+    """Restore a GUI backup into the library with CLI undo history."""
+    c.confirm(confirm)
+    file = job_file(id)
+    expected = revision(file)
+    doc = app.TranscriptDocument.from_dict(backups(id, version))
+    return commit(file, doc, expected)
+
+
+@tool("write")
+def queue_order(files: list):
+    """Reorder the queue using all existing paths exactly once."""
+    rows = {r["path"]: r for r in c.queue_items()}
+    if len(files) != len(rows) or set(files) != set(rows):
+        raise ValueError("Provide all current paths exactly once")
+    c.set_queue([rows[p] for p in files])
+    return c.queue_items()
+
+
+@tool("desktop")
+def desktop_status():
+    """Fetch running desktop app activity, progress, open editors and selected files."""
+    return desktop_request("status", "")
+
+
+@tool("desktop", "write")
+def desktop(action: str, id: str = ""):
+    """Running app: refresh library/queue, open a transcript by ID, start GUI queue, cancel or clear_log."""
+    if action not in ("refresh", "open", "start", "cancel", "clear_log"):
+        raise ValueError("Invalid desktop action")
+    if action == "open":
+        job_file(id)
+    return desktop_request(action, id)
+
+
+def desktop_request(action, id):
+    import time
+    folder = STATE / "Bridge"
+    folder.mkdir(exist_ok=True)
+    token = str(uuid.uuid4())
+    request = folder / "request.json"
+    reply = folder / (token + ".json")
+    with c.lock(folder / "bridge.lock"):
+        save(request, {"action": action, "id": id, "token": token, "expires": time.time() + 8})
+        try:
+            for _ in range(90):
+                time.sleep(.1)
+                if reply.exists():
+                    response = read(reply)
+                    if "error" in response:
+                        raise ValueError(response["error"])
+                    return response
+            raise TimeoutError("No desktop response. Start the updated app with its main window open.")
+        finally:
+            request.unlink(missing_ok=True)
+            reply.unlink(missing_ok=True)

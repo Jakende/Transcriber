@@ -81,6 +81,8 @@ Unter **Medien laden → Ordner wählen …** einen beschreibbaren Ordner auf de
 
 Unter **Ergebnisse → Optionen → Ordner neu verknüpfen …** nach einem Umzug den neuen Stammordner wählen. Die App durchsucht auch Unterordner, prüft eindeutige Dateinamen und die Dauer und ordnet fehlende Exporte im Ordner der Aufnahme zu. Bei Markdown prüft sie zusätzlich Textauszüge. Gleichnamige Aufnahmen mit ähnlicher Länge lassen sich allein über diese Merkmale nicht sicher unterscheiden. Bereits erreichbare Quellen werden übersprungen. Sicherungen und Änderungsberichte liegen unter `~/Library/Application Support/Transcription macOS/LinkBackups/`. Die Suche in den Ergebnissen berücksichtigt auch den Ordnerpfad.
 
+Unter **Ergebnisse → Optionen → Alle Ergebnisse mit fehlender Quelle archivieren …** zeigt die App vor der Bestätigung die Anzahl der betroffenen Ergebnisse an. Auch ausgefilterte Ergebnisse und Quellen auf getrennten Laufwerken zählen mit. Die letzte Sammelarchivierung lässt sich bis zum Beenden der App im selben Menü rückgängig machen. Über **Archiv anzeigen** lassen sich auch später einzelne Ergebnisse wiederherstellen. Die Dateien bleiben unverändert.
+
 ## Sprecher und Stimmprofile
 
 Bei aktivierter Sprechererkennung unter „Anzahl“ die Option „Genau …“ wählen und eine positive ganze Zahl eingeben. Die bisherigen Bereiche bleiben verfügbar. Bei einer Abweichung nennt das Protokoll Datei, Vorgabe und Ergebnis. Die Zahl ist keine Garantie für korrekt getrennte Stimmen.

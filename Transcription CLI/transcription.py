@@ -7,7 +7,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import uuid
 from pathlib import Path
 
@@ -57,7 +56,7 @@ def directory(task):
 @c.tool()
 def task_start(command: str, arguments: dict):
     """Start a slow tool in a separate process. Poll task_status or request task_cancel using its task ID."""
-    _, rights, slow = c.checked(command, arguments)
+    _, _, slow = c.checked(command, arguments)
     if not slow:
         raise ValueError("Run short commands directly")
     task = uuid.uuid4().hex
@@ -110,13 +109,15 @@ def worker(task):
     c.LOG = p / "log"
     status = p / "status.json"
     data = c.read(status)
+
     def watch():
         while not (p / "cancel").exists():
             time.sleep(.25)
         c.save(status, dict(data, state="cancelled"))
         if os.name == "posix":
             import signal
-            os.killpg(os.getpid(), signal.SIGTERM)
+            if os.getpgrp() == os.getpid():
+                os.killpg(os.getpid(), signal.SIGTERM)
         else:
             subprocess.run(["taskkill.exe", "/pid", str(os.getpid()), "/t", "/f"])
         os._exit(130)

@@ -40,6 +40,9 @@ struct ContentView: View {
             detail
         }
         .disabled(controller.repairing)
+        .onReceive(Timer.publish(every: 0.8, tolerance: 0.2, on: .main, in: .common).autoconnect()) { _ in
+            CLIRequest.poll(handleCLI)
+        }
         .alert("Dateiverknüpfungen", isPresented: Binding(get: { !repairReport.isEmpty }, set: { if !$0 { repairReport = "" } })) {
             Button("OK") { repairReport = "" }
         } message: { Text(repairReport) }
@@ -66,6 +69,36 @@ struct ContentView: View {
                 if autostart { controller.start(files: files, settings: snapshot) }
             }
         }
+    }
+
+    private func handleCLI(_ request: CLIRequest) -> [String: Any] {
+        switch request.action {
+        case "status":
+            return ["running": controller.isRunning, "repairing": controller.repairing,
+                    "progress": controller.progressValue, "message": controller.progressLine,
+                    "queue": controller.files.map { $0.url.path }, "editors": Array(controller.openEditors),
+                    "log": controller.logEntries.map {
+                        ["time": ISO8601DateFormatter().string(from: $0.timestamp),
+                         "level": String(describing: $0.kind), "message": $0.message]
+                    }]
+        case "refresh":
+            guard !controller.isRunning && !controller.repairing && controller.openEditors.isEmpty else {
+                return ["error": "Bitte zuerst die Bearbeitungsfenster schließen und laufende Vorgänge beenden."]
+            }
+            controller.reloadLibrary()
+            outputFolder = BookmarkStore.loadOutputFolder()
+        case "open":
+            guard let result = controller.results.first(where: { $0.documentURL.lastPathComponent == request.id + ".transcript.json" })
+                else { return ["error": "Ergebnis nicht geladen. Bibliothek aktualisieren."] }
+            openEditor(result)
+        case "cancel": controller.cancel()
+        case "clear_log": controller.clearLog()
+        case "start":
+            guard canRun && !controller.isRunning && !controller.repairing else { return ["error": "Kein Start möglich."] }
+            controller.start(settings: settings)
+        default: return ["error": "Unbekannter Befehl."]
+        }
+        return ["ok": true]
     }
 
     private var sidebar: some View {
@@ -280,6 +313,14 @@ struct ContentView: View {
                     .frame(maxWidth: 230)
                 Menu {
                     Toggle("Archiv anzeigen", isOn: $showArchivedResults)
+                    Button("Alle Ergebnisse mit fehlender Quelle archivieren …", action: confirmMissingArchive)
+                        .disabled(controller.isRunning)
+                    if !controller.lastArchiveBatch.isEmpty {
+                        Button("Letzte Sammelarchivierung rückgängig machen (\(controller.lastArchiveBatch.count))") {
+                            controller.undoArchiveBatch()
+                        }
+                    }
+                    Divider()
                     Button("Ordner neu verknüpfen …", action: repairLinks).disabled(controller.isRunning)
                 } label: { Label("Optionen", systemImage: "slider.horizontal.3") }
                 .fixedSize()
@@ -445,6 +486,24 @@ struct ContentView: View {
             let result = try controller.importVTT(vttURL: vttURL, audioURL: audioPanel.url)
             openEditor(result)
         } catch { controller.appendLog(error.localizedDescription, kind: .error) }
+    }
+
+    private func confirmMissingArchive() {
+        let ids = ResultLibraryStore.missingSourceIDs(in: controller.results, excluding: controller.archivedResultIDs)
+        let alert = NSAlert()
+        guard !ids.isEmpty else {
+            alert.messageText = "Keine fehlenden Quellen"
+            alert.informativeText = "Alle nicht archivierten Ergebnisse haben eine erreichbare Quelle."
+            alert.runModal()
+            return
+        }
+        alert.messageText = ids.count == 1 ? "Ein Ergebnis archivieren?" : "\(ids.count) Ergebnisse archivieren?"
+        alert.informativeText = "Das betrifft alle Ergebnisse mit fehlender Quelle, auch außerhalb der aktuellen Suche. Dateien auf getrennten Laufwerken zählen ebenfalls dazu. Es wird nichts gelöscht."
+        alert.addButton(withTitle: "Archivieren")
+        alert.addButton(withTitle: "Abbrechen").keyEquivalent = "\u{1b}"
+        if alert.runModal() == .alertFirstButtonReturn {
+            controller.archiveMissingSources(confirmed: ids)
+        }
     }
 
     private func repairLinks() {

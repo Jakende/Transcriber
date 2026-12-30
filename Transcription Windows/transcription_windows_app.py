@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import copy
+import json
+import time
+import uuid
 import os
 import queue
 import subprocess
@@ -148,6 +151,7 @@ class TranscriptionApp:
         self._refresh_results()
         self._check_environment()
         self._poll_events()
+        self.root.after(800, self._poll_cli)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
     def _build_ui(self) -> None:
@@ -516,6 +520,69 @@ class TranscriptionApp:
                 self.start_button.configure(state="normal")
                 self.cancel_button.configure(state="disabled")
         self.root.after(120, self._poll_events)
+
+    def _poll_cli(self) -> None:
+        from windows_services import atomic_json_write
+        request = self.store.root / "CLI" / "Bridge" / "request.json"
+        try:
+            if not request.is_file():
+                return
+            data = json.loads(request.read_text(encoding="utf-8"))
+            token = uuid.UUID(data["token"])
+            if not 0 <= data["expires"] - time.time() <= 12:
+                return
+            request.unlink()
+            try:
+                reply = self._handle_cli(data["action"], data["id"])
+            except Exception as exc:
+                reply = {"error": str(exc)}
+            atomic_json_write(request.with_name(f"{token}.json"), reply)
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+        finally:
+            self.root.after(800, self._poll_cli)
+
+    def _handle_cli(self, action: str, document_id: str) -> dict:
+        running = bool(self.worker and self.worker.is_alive())
+        editors = [str(w.result.document_path) for w in self.root.winfo_children() if isinstance(w, TranscriptEditor)]
+        if action == "status":
+            return {"running": running, "progress": self.progress_value.get(), "message": self.progress_line.get(),
+                    "queue": [item.path for item in self.files], "editors": editors,
+                    "log": self.log_text.get("1.0", END).splitlines()}
+        if action == "refresh":
+            if running or editors:
+                raise RuntimeError("Close editors and wait for transcription to finish")
+            self.files = self.store.load_queue()
+            self.results = load_results()
+            self.archived_ids = self.store.archived_ids()
+            prefs = self.store.load_preferences()
+            fields = {"language": self.language, "model": self.model_name, "diarization": self.diarization,
+                      "timecodes": self.include_timecodes, "speaker_range_title": self.speaker_range_title,
+                      "separation_title": self.separation_title, "use_source_folder": self.use_source_folder,
+                      "output_dir": self.output_dir, **{f"format_{k}": v for k, v in self.formats.items()}}
+            for k, var in fields.items():
+                if k in prefs:
+                    var.set(prefs[k])
+            self._refresh_queue()
+            self._refresh_results()
+        elif action == "start":
+            if running or not self.files:
+                raise RuntimeError("Already running or no media selected")
+            self._options()
+            self.start_transcription()
+        elif action == "cancel":
+            if running:
+                self.cancel()
+        elif action == "clear_log":
+            self.clear_log()
+        elif action == "open":
+            record = next((r for r in self.results if r.document_id == document_id), None)
+            if not record:
+                raise ValueError("Transcript not loaded. Refresh first.")
+            TranscriptEditor(self, record)
+        else:
+            raise ValueError("Unknown desktop action")
+        return {"ok": True}
 
     def _refresh_results(self) -> None:
         if not hasattr(self, "result_tree"):

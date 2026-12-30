@@ -78,8 +78,9 @@ def queue_update(add: list = [], remove: list = [], clear: bool = False):
     """Add local files/folders, remove paths or clear the persisted queue. Does not delete files."""
     drop = {str(path(p)) for p in remove}
     rows = {} if clear else {row["path"]: row for row in queue() if row["path"] not in drop}
+    registry = STORE.podcast_records()
     for source in expand(add):
-        item = {"path": str(source), "podcast": STORE.podcast_metadata(source)}
+        item = {"path": str(source), "podcast": registry.get(str(source))}
         rows.setdefault(str(source), item)
     c.set_queue(list(rows.values()))
     return queue()
@@ -187,7 +188,8 @@ def transcribe(files: list = [], model: str = "", language: str = "", speakers: 
     sources = expand(files or list(pending))
     if not sources:
         raise ValueError("No media")
-    metadata = {str(p): pending.get(str(p)) or STORE.podcast_metadata(p) for p in sources}
+    registry = STORE.podcast_records()
+    metadata = {str(p): pending.get(str(p)) or registry.get(str(p)) for p in sources}
     if MAC:
         terms = c.terms()
         initial = prompt or (("Wichtige Namen und Fachbegriffe: " + ", ".join(terms))[:1000] if terms else "")
@@ -298,16 +300,54 @@ def download(url: str, directory: str, episode_ids: list = [], keep_video: bool 
 
 
 @tool("desktop", slow=True)
-def play(file: str, start: float = 0, seconds: float = 10, speed: float = 1):
+def play(file: str, start: float = 0, seconds: float = 10, speed: float = 1, loop: bool = False):
     """Play a local clip from start (seconds), with speed 0.5 to 2. Stop using task_cancel or Ctrl-C."""
     source = path(file)
     if not source.is_file() or start < 0 or seconds <= 0 or not .5 <= speed <= 2:
         raise ValueError("Invalid media or interval")
+    import time
+    paused, position, end = False, start, start + seconds
     with tempfile.TemporaryDirectory() as temp:
         wav = Path(temp) / "preview.wav"
-        subprocess.run([FF, "-nostdin", "-v", "error", "-ss", str(start), "-i", source, "-t", str(seconds),
-                        "-vn", "-af", f"atempo={speed}", wav], check=True)
-        subprocess.run(["/usr/bin/afplay", wav] if MAC else [app.TOOLS["ffplay"], "-nodisp", "-autoexit", wav], check=True)
+        while position < end:
+            proc = None
+            if not paused:
+                subprocess.run([FF, "-y", "-nostdin", "-v", "error", "-ss", str(position), "-i", source,
+                                "-t", str(end-position), "-vn", "-af", f"atempo={speed}", wav], check=True)
+                if wav.stat().st_size < 128:
+                    raise ValueError("Empty audio interval")
+                proc = subprocess.Popen(["/usr/bin/afplay", wav] if MAC else
+                                        [app.TOOLS["ffplay"], "-nostats", "-loglevel", "error", "-nodisp", "-autoexit", wav])
+            since = time.monotonic()
+            try:
+                while proc is None or proc.poll() is None:
+                    time.sleep(.1)
+                    commands = sorted(c.LOG.parent.glob("play-*.json")) if c.LOG else []
+                    if not commands:
+                        continue
+                    if not paused:
+                        position += (time.monotonic() - since) * speed
+                    for message in commands:
+                        command = c.read(message)
+                        message.unlink()
+                        action = command["action"]
+                        if action == "stop":
+                            return {"stopped": True}
+                        if action == "seek":
+                            position = max(start, min(end, command["value"]))
+                        if action == "speed":
+                            speed = command["value"]
+                        if action in ("pause", "resume"):
+                            paused = action == "pause"
+                    break
+                else:
+                    if proc.returncode:
+                        raise RuntimeError("Playback failed")
+                    position = start if loop else end
+            finally:
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    proc.wait()
     return {"played": str(source)}
 
 
@@ -319,3 +359,17 @@ def reveal(file: str):
         raise FileNotFoundError(source)
     subprocess.Popen(["/usr/bin/open", "-R", source] if MAC else ["explorer.exe", "/select,", str(source)])
     return {"file": str(source)}
+
+
+@tool("desktop")
+def playback_control(task: str, action: str, value: float = 0):
+    """Control a background play task. Use pause, resume, seek (absolute seconds), speed (0.5-2), or stop."""
+    p = STATE / "Tasks" / c.identifier(task)
+    status = c.read(p / "status.json", {})
+    if status.get("command") != "play" or status.get("state") not in {"starting", "running"}:
+        raise ValueError("No active playback")
+    if action not in ("pause", "resume", "seek", "speed", "stop") or (action == "speed" and not .5 <= value <= 2):
+        raise ValueError("Invalid playback control")
+    import time
+    c.save(p / f"play-{time.time_ns()}.json", {"action": action, "value": value})
+    return {"requested": action}

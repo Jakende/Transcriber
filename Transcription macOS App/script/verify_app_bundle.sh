@@ -9,6 +9,8 @@ fi
 APP_DIR="$1"
 RESOURCE_DIR="${APP_DIR}/Contents/Resources"
 REQUIRED_PATHS=(
+  "${RESOURCE_DIR}/cli/transcription"
+  "${RESOURCE_DIR}/cli/mac-preferences"
   "${APP_DIR}/Contents/MacOS/TranscriptionMacOSApp"
   "${RESOURCE_DIR}/transcribe_bulk.py"
   "${RESOURCE_DIR}/bin/whisper-cli"
@@ -41,6 +43,7 @@ if [[ ! -x "${RESOURCE_DIR}/bin/whisper-cli" \
   exit 1
 fi
 
+python3 "$(dirname "$0")/../../tests/check_cli_install.py" "${RESOURCE_DIR}/cli/transcription"
 DYLD_LIBRARY_PATH="${RESOURCE_DIR}/lib" "${RESOURCE_DIR}/bin/whisper-cli" --version >/dev/null 2>&1
 "${RESOURCE_DIR}/bin/ffmpeg" -version >/dev/null
 "${RESOURCE_DIR}/bin/deno" --version >/dev/null
