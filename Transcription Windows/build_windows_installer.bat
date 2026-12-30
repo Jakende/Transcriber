@@ -2,6 +2,10 @@
 setlocal
 cd /d "%~dp0"
 
+if not exist "dist\transcription.exe" (
+    call build_windows_exe.bat
+    if errorlevel 1 goto error
+)
 if not exist "dist\Transcription Windows.exe" (
     call build_windows_exe.bat
     if errorlevel 1 goto error

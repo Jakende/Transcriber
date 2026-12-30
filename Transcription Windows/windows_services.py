@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterable
 
 APP_TITLE = "Transcription Windows"
 SUPPORTED_EXTENSIONS = {
-    ".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg", ".wma",
+    ".opus", ".aif", ".aiff", ".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg", ".wma",
     ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mpeg",
     ".mpg", ".mts", ".m2ts", ".ts", ".vob", ".flv", ".3gp", ".wmv",
 }

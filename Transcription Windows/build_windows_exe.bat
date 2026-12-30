@@ -23,12 +23,40 @@ if errorlevel 1 goto error
 python scripts\prepare_deno.py
 if errorlevel 1 goto error
 
+call :package --windowed "Transcription Windows" transcription_windows_app.py
+if errorlevel 1 goto error
+call :package --console transcription "..\Transcription CLI\transcription.py"
+if errorlevel 1 goto error
+python "..\tests\check_cli_install.py" "dist\transcription.exe"
+if errorlevel 1 goto error
+
+"dist\Transcription Windows.exe" --smoke-test
+if errorlevel 1 goto error
+
+echo.
+echo Build complete:
+echo dist\Transcription Windows.exe
+echo.
+echo The executable bundles torch and openai-whisper from the build environment.
+echo The executable also bundles ffmpeg, ffprobe, ffplay, Deno, speaker analysis,
+echo spaCy language models, yt-dlp, the editor, and media-import support.
+if /i not "%CI%"=="true" pause
+exit /b 0
+
+:error
+echo.
+echo Build failed.
+if /i not "%CI%"=="true" pause
+exit /b 1
+
+:package
 python -m PyInstaller ^
     --noconfirm ^
     --onefile ^
-    --windowed ^
+    %~1 ^
     --icon assets\AppIcon.ico ^
-    --name "Transcription Windows" ^
+    --name "%~2" ^
+    --paths "%CD%" ^
     --paths "..\Transcription macOS App\Sources\TranscriptionMacOSApp\Resources" ^
     --add-binary "vendor\ffmpeg\ffmpeg.exe;." ^
     --add-binary "vendor\ffmpeg\ffprobe.exe;." ^
@@ -56,24 +84,5 @@ python -m PyInstaller ^
     --copy-metadata speechbrain ^
     --copy-metadata spacy ^
     --copy-metadata yt-dlp ^
-    transcription_windows_app.py
-if errorlevel 1 goto error
-
-"dist\Transcription Windows.exe" --smoke-test
-if errorlevel 1 goto error
-
-echo.
-echo Build complete:
-echo dist\Transcription Windows.exe
-echo.
-echo The executable bundles torch and openai-whisper from the build environment.
-echo The executable also bundles ffmpeg, ffprobe, ffplay, Deno, speaker analysis,
-echo spaCy language models, yt-dlp, the editor, and media-import support.
-if /i not "%CI%"=="true" pause
-exit /b 0
-
-:error
-echo.
-echo Build failed.
-if /i not "%CI%"=="true" pause
-exit /b 1
+    "%~3"
+exit /b %errorlevel%

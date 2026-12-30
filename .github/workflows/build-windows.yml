@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "Transcription Windows/**"
+      - "Transcription CLI/**"
+      - "tests/check_cli_install.py"
       - "Transcription macOS App/Sources/TranscriptionMacOSApp/Resources/transcription_backend/**"
       - "tests/test_windows*.py"
       - ".github/workflows/build-windows.yml"
@@ -45,8 +47,17 @@ jobs:
         working-directory: "Transcription Windows/dist"
         shell: powershell
         run: |
+          Get-FileHash "transcription.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  transcription.exe" } | Set-Content -Encoding ascii "transcription.exe.sha256"
           Get-FileHash "Transcription Windows.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Transcription Windows.exe" } | Set-Content -Encoding ascii "Transcription Windows.exe.sha256"
           Get-FileHash "Transcription-Windows-Setup-v2.1.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Transcription-Windows-Setup-v2.1.exe" } | Set-Content -Encoding ascii "Transcription-Windows-Setup-v2.1.exe.sha256"
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Transcription-Windows-CLI
+          path: |
+            Transcription Windows/dist/transcription.exe
+            Transcription Windows/dist/transcription.exe.sha256
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
