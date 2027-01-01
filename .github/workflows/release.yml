@@ -7,6 +7,8 @@ on:
   push:
     tags:
       - "v*"
+      # v2.2 is a separately packaged macOS-only release.
+      - "!v2.2"
   workflow_dispatch:
     inputs:
       tag:

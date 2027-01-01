@@ -5,19 +5,35 @@
 
 Local audio and video transcription for macOS and Windows. Transcriber combines Whisper transcription, optional speaker diarization, a transcript editor, podcast and YouTube import, and Obsidian-ready exports in native desktop apps.
 
+## New in v2.2 for macOS
+
+Choose **Standard · whisper.cpp** for detailed timing and speaker work. To try the experimental [multilingual whisper.blood engine](https://github.com/Heman10x-NGU/whisper.blood/pull/12), select **Modus → Schnell · whisper.blood**. Both engines run locally and share the bundled model files.
+
+| | Standard · whisper.cpp | Experimental · whisper.blood |
+| --- | --- | --- |
+| Apple Silicon | macOS 13+ | macOS 15+ |
+| Models | Small, Medium, Turbo | Small, Medium |
+| Timestamps | Fine-grained segments | Coarse chunks, typically 20–30 seconds |
+| Speaker identification, voice profiles and glossary prompts | Yes | No |
+| Editor and exports | Markdown, SRT, VTT, TXT, CSV | Same five formats |
+
+For German or English recordings, choose the language or use automatic detection. The experimental mode detects one language per file and can miss speech after a language switch. Split multilingual recordings at language changes when possible. Check subtitle timing against the audio before publishing.
+
+**Archive cleanup** moves archived transcripts with missing source files to the macOS Trash in one click. It skips disconnected volumes and keeps exports. Undo the last batch before quitting while the files are still in the Trash.
+
 ## CLI and MCP
 
-[Command reference and agent setup](CLI.md) · Current builds include a local command-line interface and an MCP server over standard input/output. Start with `transcription --help` or `transcription mcp`. The Windows installer includes a separate console executable, also available from the [Windows build artifacts](https://github.com/Jakende/Transcriber/actions/workflows/build-windows.yml). Earlier release downloads may predate the CLI.
+[Command reference and agent setup](CLI.md) · Current builds include a local command-line interface and an MCP server over standard input/output. Start with `transcription --help` or `transcription mcp`. Windows builds from current source include a separate console executable, also available from the [Windows build artifacts](https://github.com/Jakende/Transcriber/actions/workflows/build-windows.yml). Earlier release downloads may predate the CLI.
 
 ## Download
 
-Get the current version from the [GitHub Releases page](https://github.com/Jakende/Transcriber/releases/latest).
+[macOS v2.2](https://github.com/Jakende/Transcriber/releases/tag/v2.2) · [Windows v2.1 (unchanged)](https://github.com/Jakende/Transcriber/releases/tag/v2.1)
 
 | Platform | Recommended download | Notes |
 | --- | --- | --- |
 | Windows 10 or later | `Transcription-Windows-Setup-v*.exe` | Installer with Start menu entry; the easiest option for most people. |
 | Windows 10 or later | `Transcription-Windows-v*.exe` | Portable app; no installation required. |
-| macOS 13 or later on Apple Silicon | `Transcription-macOS-v*.zip.part-*` | Join the archive parts before extracting; see below. |
+| macOS 13 or later on Apple Silicon | `Transcription-macOS-v2.2.zip.part-*` | Join the archive parts before extracting; see below. |
 
 Windows may show a Microsoft SmartScreen warning because the app is not code-signed. Select **More info** and then **Run anyway** only after downloading the file from this repository's Releases page.
 
@@ -31,12 +47,12 @@ The portable `.exe` is an alternative when you do not want to install the app: p
 
 ### Install on macOS
 
-Download every `Transcription-macOS-v*.zip.part-*` file and the matching `.sha256` file. In Terminal, from the download folder:
+Download every `Transcription-macOS-v2.2.zip.part-*` file and the matching `.sha256` file. In Terminal, from the download folder:
 
 ```bash
-cat Transcription-macOS-v*.zip.part-* > Transcription-macOS.zip
-shasum -a 256 -c Transcription-macOS-v*.zip.sha256
-ditto -x -k Transcription-macOS.zip .
+cat Transcription-macOS-v2.2.zip.part-* > Transcription-macOS-v2.2.zip
+shasum -a 256 -c Transcription-macOS-v2.2.zip.sha256
+ditto -x -k Transcription-macOS-v2.2.zip .
 ```
 
 Move **Transcription macOS.app** to `/Applications` and open it. The app is ad-hoc signed, not notarized; macOS may ask you to confirm the first launch in System Settings.
@@ -103,11 +119,11 @@ From the repository root:
 ```bash
 python3 -m py_compile "Transcription Windows/transcription_windows_app.py" "Transcription Windows/windows_services.py"
 python3 -m py_compile "Transcription macOS App/Sources/TranscriptionMacOSApp/Resources/transcribe_bulk.py"
-python3 -m unittest tests/test_macos_transcription_backend.py tests/test_windows_services.py tests/test_windows_safe_streams.py
+python3 -m unittest tests/test_macos_blood.py tests/test_macos_transcription_backend.py tests/test_windows_services.py tests/test_windows_safe_streams.py
 ```
 
 ## Releases
 
-Pushing a version tag such as `v2.2`, or dispatching the **Release** workflow with a tag, validates shared Python sources and builds both platform packages on GitHub Actions. Each release includes SHA-256 checksums for its published assets.
+v2.2 is a macOS-only release packaged on Apple Silicon. The cross-platform Release workflow skips this tag. The separate [Rust prototype](https://github.com/Jakende/Transcriber/tree/codex/rust-macos-app) remains experimental and is independent of the Swift app.
 
 See [NOTICE](NOTICE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) for attribution and license information.

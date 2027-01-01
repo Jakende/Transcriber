@@ -205,6 +205,57 @@ final class TranscriptionController: ObservableObject {
         ResultLibraryStore.saveArchivedIDs(archivedResultIDs)
     }
 
+    @Published private(set) var trashedArchive: [ResultLibraryStore.TrashedRecord] = []
+
+    var canCleanArchive: Bool {
+        !isRunning && !runner.isRunning && !repairing && openEditors.isEmpty
+    }
+
+    func trashMissingArchive(_ preview: [TranscriptionResult]) {
+        guard canCleanArchive else { return }
+        let current = ResultLibraryStore.archivedIDs()
+        let candidates = runner.loadStoredResults().filter { preview.contains($0) }
+        var moved: [ResultLibraryStore.TrashedRecord] = []
+        for result in ResultLibraryStore.missingArchived(candidates, archived: current) {
+            do {
+                moved.append(try ResultLibraryStore.trashRecord(result))
+            } catch {
+                appendLog("Papierkorb · \(result.sourceURL.lastPathComponent) · \(error.localizedDescription)", kind: .error)
+            }
+        }
+        if !moved.isEmpty {
+            trashedArchive = moved
+            let ids = Set(moved.map { $0.original.standardizedFileURL.path })
+            ResultLibraryStore.saveArchivedIDs(current.subtracting(ids))
+            lastArchiveBatch.subtract(ids)
+        }
+        results = runner.loadStoredResults()
+        archivedResultIDs = ResultLibraryStore.archivedIDs()
+        progressLine = "\(moved.count) von \(preview.count) Archiv-Einträgen im Papierkorb"
+        appendLog(progressLine, kind: moved.count == preview.count ? .success : .error)
+    }
+
+    func undoArchiveTrash() {
+        guard canCleanArchive else { return }
+        var restored = Set<String>()
+        var remaining: [ResultLibraryStore.TrashedRecord] = []
+        for record in trashedArchive {
+            do {
+                try record.restore()
+                restored.insert(record.original.standardizedFileURL.path)
+            } catch {
+                remaining.append(record)
+                appendLog("Wiederherstellung fehlgeschlagen · \(error.localizedDescription)", kind: .error)
+            }
+        }
+        trashedArchive = remaining
+        archivedResultIDs = ResultLibraryStore.archivedIDs().union(restored)
+        ResultLibraryStore.saveArchivedIDs(archivedResultIDs)
+        results = runner.loadStoredResults()
+        progressLine = "\(restored.count) im Archiv wiederhergestellt"
+        appendLog(progressLine, kind: remaining.isEmpty ? .success : .error)
+    }
+
     func moveInternalRecordToTrash(_ result: TranscriptionResult) {
         NSWorkspace.shared.recycle([result.documentURL]) { [weak self] _, error in
             Task { @MainActor in

@@ -41,12 +41,14 @@ final class PythonTranscriptionRunner {
         onEvent: @escaping @MainActor (RunnerEvent) -> Void,
         onDiagnostic: @escaping @MainActor (String) -> Void
     ) async throws {
-        try validateTranscriptionResources(for: settings.model)
-        var arguments = ["--mode", "transcribe", "--language", settings.language.rawValue, "--model", settings.model.rawValue]
-        arguments += ["--speaker-range", settings.speakerRange == .exact ? "\(settings.exactCount)-\(settings.exactCount)" : settings.speakerRange.rawValue, "--cluster-threshold", String(settings.separation.threshold)]
+        try validateTranscriptionResources(for: settings.model, engine: settings.engine)
+        var arguments = ["--mode", "transcribe", "--engine", settings.engine.rawValue, "--language", settings.language.rawValue, "--model", settings.model.rawValue]
+        if settings.engine == .standard {
+            arguments += ["--speaker-range", settings.speakerRange == .exact ? "\(settings.exactCount)-\(settings.exactCount)" : settings.speakerRange.rawValue, "--cluster-threshold", String(settings.separation.threshold)]
+            if settings.diarizationEnabled { arguments.append("--diarize") }
+            if let prompt = GlossaryStore.prompt() { arguments += ["--prompt", prompt] }
+        }
         if settings.includeTimecodes { arguments.append("--timecodes") }
-        if settings.diarizationEnabled { arguments.append("--diarize") }
-        if let prompt = GlossaryStore.prompt() { arguments += ["--prompt", prompt] }
         for format in settings.outputFormats.sorted(by: { $0.rawValue < $1.rawValue }) {
             arguments += ["--format", format.rawValue]
         }
@@ -57,7 +59,7 @@ final class PythonTranscriptionRunner {
         defer { if let metadataFile { try? FileManager.default.removeItem(at: metadataFile) } }
         if let metadataFile { arguments += ["--source-metadata-file", metadataFile.path] }
         for file in files { arguments += ["--file", file.url.path] }
-        try await execute(arguments: arguments, onEvent: onEvent, onDiagnostic: onDiagnostic)
+        try await execute(arguments: arguments, engine: settings.engine, onEvent: onEvent, onDiagnostic: onDiagnostic)
     }
 
     private func sourceMetadataManifest(for files: [SelectedMediaFile]) throws -> URL? {
@@ -265,7 +267,7 @@ final class PythonTranscriptionRunner {
         activeProcess?.terminate()
     }
 
-    private func validateTranscriptionResources(for model: WhisperModel) throws {
+    private func validateTranscriptionResources(for model: WhisperModel, engine: TranscriptionEngine) throws {
         guard let resources = Bundle.main.resourceURL else {
             throw TranscriptionRunnerError.incompleteInstallation(["Contents/Resources"])
         }
@@ -276,7 +278,7 @@ final class PythonTranscriptionRunner {
         case .turbo: modelFile = "ggml-large-v3-turbo.bin"
         }
         let required = [
-            resources.appendingPathComponent("bin/whisper-cli"),
+            resources.appendingPathComponent(engine == .blood ? "bin/whisper-blood" : "bin/whisper-cli"),
             resources.appendingPathComponent("bin/ffmpeg"),
             resources.appendingPathComponent("models/\(modelFile)"),
         ]
@@ -286,12 +288,13 @@ final class PythonTranscriptionRunner {
 
     private func execute(
         arguments: [String],
+        engine: TranscriptionEngine = .standard,
         onEvent: @escaping @MainActor (RunnerEvent) -> Void,
         onDiagnostic: @escaping @MainActor (String) -> Void
     ) async throws {
         guard activeProcess == nil else { throw TranscriptionRunnerError.processAlreadyRunning }
         guard let helperURL = helperScriptURL() else { throw TranscriptionRunnerError.helperNotFound }
-        let python = try resolvePythonExecutable()
+        let python = try resolvePythonExecutable(for: engine)
         let resourceRoot = helperURL.deletingLastPathComponent()
         let stateDirectory = try applicationSupportDirectory().appendingPathComponent("Jobs", isDirectory: true)
         try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
@@ -403,7 +406,7 @@ final class PythonTranscriptionRunner {
         return formatter
     }()
 
-    private func resolvePythonExecutable() throws -> String {
+    private func resolvePythonExecutable(for engine: TranscriptionEngine) throws -> String {
         let candidates = pythonCandidates()
         var checked: [String] = []
         for candidate in candidates {
@@ -412,7 +415,7 @@ final class PythonTranscriptionRunner {
                 checked.append("\(path) (nicht ausführbar)")
                 continue
             }
-            if pythonSupportsDependencies(path) { return path }
+            if pythonSupportsDependencies(path, engine: engine) { return path }
             checked.append("\(path) (Python-Abhängigkeiten fehlen)")
         }
         throw TranscriptionRunnerError.compatiblePythonNotFound(checked)
@@ -432,10 +435,10 @@ final class PythonTranscriptionRunner {
         ].compactMap { $0 }
     }
 
-    private func pythonSupportsDependencies(_ path: String) -> Bool {
+    private func pythonSupportsDependencies(_ path: String, engine: TranscriptionEngine) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = ["-c", dependencyCheckCode]
+        process.arguments = ["-c", engine == .blood ? "import numpy, soundfile" : dependencyCheckCode]
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         process.environment = environment

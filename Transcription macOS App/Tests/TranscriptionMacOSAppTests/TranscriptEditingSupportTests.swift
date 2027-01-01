@@ -17,6 +17,10 @@ final class TranscriptEditingSupportTests: XCTestCase {
     }
 
     func testGlossaryPromptContainsConfirmedReplacement() {
+        // Keep accumulated test terms out of the 1,000-character prompt budget.
+        let original = GlossaryStore.terms()
+        defer { GlossaryStore.save(original) }
+        GlossaryStore.save([])
         let unique = "Fachbegriff-\(UUID().uuidString)"
         GlossaryStore.add(replacements: ["falsch": unique])
         XCTAssertTrue(GlossaryStore.prompt()?.contains(unique) == true)

@@ -16,10 +16,15 @@ COPY_OFFLINE_RESOURCES=0
 BUILD_CONFIGURATION="debug"
 SWIFT_SCRATCH_PATH="${TMPDIR:-/tmp}/de.jakende.transcription-macos-swift-build"
 
+OFFLINE_RESOURCES="${TRANSCRIPTION_OFFLINE_RESOURCES:-${ROOT_DIR}/.bundle-cache/resources}"
+
 for arg in "$@"; do
   case "${arg}" in
     --clean)
       CLEAN_BUILD=1
+      ;;
+    --release)
+      BUILD_CONFIGURATION="release"
       ;;
     --bundle)
       BUNDLE_OFFLINE=1
@@ -54,15 +59,16 @@ fi
 
 if [[ "${BUNDLE_OFFLINE}" -eq 1 ]]; then
   "${ROOT_DIR}/script/prepare_offline_bundle.sh"
+  OFFLINE_RESOURCES="${ROOT_DIR}/.bundle-cache/resources"
   COPY_OFFLINE_RESOURCES=1
-elif [[ -x "${ROOT_DIR}/.bundle-cache/resources/bin/whisper-cli" \
-     && -x "${ROOT_DIR}/.bundle-cache/resources/bin/ffmpeg" \
-     && -x "${ROOT_DIR}/.bundle-cache/resources/bin/deno" \
-     && -x "${ROOT_DIR}/.bundle-cache/resources/python-runtime/bin/python3" \
-     && -d "${ROOT_DIR}/.bundle-cache/resources/python-runtime/lib/python3.13/site-packages/yt_dlp" \
-     && -f "${ROOT_DIR}/.bundle-cache/resources/models/ggml-small.bin" \
-     && -f "${ROOT_DIR}/.bundle-cache/resources/models/ggml-medium.bin" \
-     && -f "${ROOT_DIR}/.bundle-cache/resources/models/ggml-large-v3-turbo.bin" ]]; then
+elif [[ -x "${OFFLINE_RESOURCES}/bin/whisper-cli" \
+     && -x "${OFFLINE_RESOURCES}/bin/ffmpeg" \
+     && -x "${OFFLINE_RESOURCES}/bin/deno" \
+     && -x "${OFFLINE_RESOURCES}/python-runtime/bin/python3" \
+     && -d "${OFFLINE_RESOURCES}/python-runtime/lib/python3.13/site-packages/yt_dlp" \
+     && -f "${OFFLINE_RESOURCES}/models/ggml-small.bin" \
+     && -f "${OFFLINE_RESOURCES}/models/ggml-medium.bin" \
+     && -f "${OFFLINE_RESOURCES}/models/ggml-large-v3-turbo.bin" ]]; then
   COPY_OFFLINE_RESOURCES=1
   echo "Verwende vorhandene Offline-Ressourcen aus .bundle-cache."
 fi
@@ -98,7 +104,7 @@ if [[ "${COPY_OFFLINE_RESOURCES}" -eq 1 ]]; then
   # Python-Bytecode ist nur ein Laufzeit-Cache. Ihn nicht in das App-Bundle zu
   # kopieren spart mehrere Gigabyte und verhindert nachträgliche Signaturfehler.
   rsync -a --exclude '__pycache__/' --exclude '*.pyc' \
-    "${ROOT_DIR}/.bundle-cache/resources/" "${RESOURCES_DIR}/"
+    "${OFFLINE_RESOURCES}/" "${RESOURCES_DIR}/"
   # OneDrive materialisiert symbolische Links teilweise als kleine Textdateien,
   # deren Inhalt nur der Zielname ist. Im erzeugten Bundle werden diese Links
   # sicher rekonstruiert, ohne den Cache zu verändern.
@@ -134,9 +140,9 @@ cat > "${BUNDLE_DIR}/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.1</string>
+  <string>2.2</string>
   <key>CFBundleVersion</key>
-  <string>5</string>
+  <string>6</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSPrincipalClass</key>
@@ -146,6 +152,7 @@ cat > "${BUNDLE_DIR}/Contents/Info.plist" <<PLIST
 PLIST
 
 if [[ "${COPY_OFFLINE_RESOURCES}" -eq 1 ]]; then
+  "${ROOT_DIR}/script/build_whisper_blood.sh" "${RESOURCES_DIR}"
   find "${BUNDLE_DIR}/Contents/Resources" -type f -name '*.pyc' -delete
   find "${BUNDLE_DIR}/Contents/Resources" -depth -type d -name '__pycache__' -exec rmdir {} \; 2>/dev/null || true
   codesign --force --deep --sign - "${BUNDLE_DIR}"

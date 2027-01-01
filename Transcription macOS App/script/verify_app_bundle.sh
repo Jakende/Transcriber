@@ -14,6 +14,8 @@ REQUIRED_PATHS=(
   "${APP_DIR}/Contents/MacOS/TranscriptionMacOSApp"
   "${RESOURCE_DIR}/transcribe_bulk.py"
   "${RESOURCE_DIR}/bin/whisper-cli"
+  "${RESOURCE_DIR}/bin/whisper-blood"
+  "${RESOURCE_DIR}/whisper-blood-notices.txt"
   "${RESOURCE_DIR}/bin/ffmpeg"
   "${RESOURCE_DIR}/bin/deno"
   "${RESOURCE_DIR}/python-runtime/bin/python3"
@@ -36,6 +38,7 @@ if [[ "${missing}" -ne 0 ]]; then
 fi
 
 if [[ ! -x "${RESOURCE_DIR}/bin/whisper-cli" \
+   || ! -x "${RESOURCE_DIR}/bin/whisper-blood" \
    || ! -x "${RESOURCE_DIR}/bin/ffmpeg" \
    || ! -x "${RESOURCE_DIR}/bin/deno" \
    || ! -x "${RESOURCE_DIR}/python-runtime/bin/python3" ]]; then

@@ -15,6 +15,28 @@ enum TranscriptLanguage: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum TranscriptionEngine: String {
+    case standard = "whisper.cpp"
+    case blood = "whisper.blood"
+
+    static var bloodAvailable: Bool {
+        #if arch(arm64)
+        if #available(macOS 15, *), let root = Bundle.main.resourceURL {
+            return FileManager.default.isExecutableFile(atPath: root.appendingPathComponent("bin/whisper-blood").path)
+        }
+        #endif
+        return false
+    }
+
+    var models: [WhisperModel] {
+        self == .blood ? [.small, .medium] : WhisperModel.allCases
+    }
+
+    func model(for rawValue: String) -> WhisperModel {
+        models.first { $0.rawValue == rawValue } ?? (self == .blood ? .small : .turbo)
+    }
+}
+
 enum WhisperModel: String, CaseIterable, Identifiable, Codable {
     case turbo
     case medium
@@ -144,6 +166,7 @@ struct SelectedMediaFile: Identifiable, Hashable, Codable {
 }
 
 struct TranscriptionSettings {
+    var engine: TranscriptionEngine = .standard
     var language: TranscriptLanguage
     var model: WhisperModel
     var includeTimecodes: Bool

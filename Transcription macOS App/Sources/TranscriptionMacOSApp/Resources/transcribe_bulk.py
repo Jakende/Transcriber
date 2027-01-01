@@ -17,8 +17,7 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 os.environ["PYANNOTE_METRICS_ENABLED"] = "0"
 os.environ["HF_HUB_OFFLINE"] = "1"
-from transcription_backend import voices
-from transcription_backend.diarization import single_speaker_regions, community_regions, diarize_audio, parse_speaker_range
+from transcription_backend import blood, voices
 from transcription_backend.document import (
     apply_replacements,
     build_document,
@@ -47,6 +46,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--document")
     parser.add_argument("--label")
     parser.add_argument("--language", choices=["auto", "de", "en"], default="de")
+    parser.add_argument("--engine", choices=["whisper.cpp", "whisper.blood"], default="whisper.cpp")
     parser.add_argument("--model", choices=sorted(MODEL_FILES), default="turbo")
     parser.add_argument("--diarize", action="store_true")
     parser.add_argument("--speaker-range", default="auto")
@@ -84,7 +84,14 @@ def run_transcription(args: argparse.Namespace) -> int:
         raise ValueError("Mindestens eine --file-Angabe ist erforderlich.")
     script_root = Path(__file__).resolve().parent
     resource_root = Path(args.resource_root).resolve() if args.resource_root else script_root
-    whisper_cli = resolve_executable(args.whisper_cli, resource_root / "bin" / "whisper-cli", "whisper-cli")
+    experimental = args.engine == "whisper.blood"
+    if experimental:
+        blood.validate_options(args.model, args.diarize, args.prompt)
+        whisper_cli = resource_root / "bin" / "whisper-blood"
+        if not whisper_cli.is_file() or not os.access(whisper_cli, os.X_OK):
+            raise FileNotFoundError("whisper.blood fehlt im App-Bundle. Bitte Standard wählen.")
+    else:
+        whisper_cli = resolve_executable(args.whisper_cli, resource_root / "bin" / "whisper-cli", "whisper-cli")
     ffmpeg = resolve_executable(args.ffmpeg, resource_root / "bin" / "ffmpeg", "ffmpeg")
     models_dir = Path(args.models_dir).resolve() if args.models_dir else resource_root / "models"
     speaker_models = Path(args.speaker_models_dir).resolve() if args.speaker_models_dir else models_dir / "speaker"
@@ -95,7 +102,14 @@ def run_transcription(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir).expanduser().resolve() if args.state_dir else Path.home() / "Library" / "Application Support" / "Transcription macOS" / "Jobs"
     state_dir.mkdir(parents=True, exist_ok=True)
     formats = set(args.formats or ["markdown"])
-    minimum, maximum = parse_speaker_range(args.speaker_range)
+    # Avoid loading PyTorch for the Metal-only fast path.
+    if args.diarize:
+        from transcription_backend.diarization import (
+            community_regions, diarize_audio, parse_speaker_range, single_speaker_regions,
+        )
+        minimum, maximum = parse_speaker_range(args.speaker_range)
+    else:
+        minimum = maximum = 0
     succeeded = 0
     source_metadata = {}
     if args.source_metadata_file:
@@ -179,23 +193,32 @@ def run_transcription(args: argparse.Namespace) -> int:
                     overall = start_percent + int(percent * (80 - start_percent) / 100)
                     emit("progress", file_id=file_id, source_path=str(source), stage="transcribe", percent=overall, message=message)
 
-                on_whisper_progress(0, "Whisper wird geladen …")
-                tokens = transcribe_words(
-                    wav_path,
-                    whisper_cli,
-                    model_path,
-                    args.language,
-                    work / "whisper",
-                    on_whisper_progress,
-                    args.prompt,
-                    report,
-                )
-                timing("Whisper", stage_start)
+                if experimental:
+                    report("whisper.blood · Metal · experimentell · Abschnittszeitmarken")
+                    on_whisper_progress(0, "whisper.blood transkribiert …")
+                    segments = blood.transcribe_segments(whisper_cli, model_path, wav_path, args.language, duration)
+                    if not segments:
+                        raise ValueError("whisper.blood hat keine Sprache erkannt. Bitte Standard versuchen.")
+                    tokens = []
+                    on_whisper_progress(100, "Abschnitte erkannt")
+                else:
+                    on_whisper_progress(0, "Whisper wird geladen …")
+                    tokens = transcribe_words(
+                        wav_path,
+                        whisper_cli,
+                        model_path,
+                        args.language,
+                        work / "whisper",
+                        on_whisper_progress,
+                        args.prompt,
+                        report,
+                    )
+                timing(args.engine, stage_start)
                 if single:
                     regions = single_speaker_regions(tokens)
                     if not regions:
                         emit("warning", message=f"{source.name}: Eine Person vorgegeben, keine Sprache erkannt.")
-                emit("progress", file_id=file_id, source_path=str(source), stage="merge", percent=88, message="Führe Text und Sprecher zusammen …")
+                emit("progress", file_id=file_id, source_path=str(source), stage="merge", percent=88, message="Übernehme Abschnitte …" if experimental else "Führe Text und Sprecher zusammen …")
                 document = build_document(
                     source,
                     args.language,
@@ -205,6 +228,9 @@ def run_transcription(args: argparse.Namespace) -> int:
                     args.timecodes,
                     podcast=source_metadata.get(str(source)) or source_metadata.get(str(Path(raw_path).expanduser())),
                 )
+                if experimental:
+                    document.engine = args.engine
+                    document.segments = segments
                 if regions:
                     if single:
                         document.speaker_model = "single-speaker"

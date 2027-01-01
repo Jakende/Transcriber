@@ -28,3 +28,8 @@ Vor einer öffentlichen Weitergabe müssen diese Hinweise zusammen mit den volls
 - [WeSpeaker ResNet293-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM), ONNX-Modell zur Stimmverifikation.
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT.
 - [pyannote.audio](https://github.com/pyannote/pyannote-audio) und separat bezogenes Modell [Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1).
+
+## Experimenteller macOS-Modus
+
+- [whisper.blood, mehrsprachige Erweiterung](https://github.com/Heman10x-NGU/whisper.blood/pull/12), MIT, Commit `476e4628caf1554b76b6a3ce05e595ec07519fcb`. Die App verwendet die vorhandenen mehrsprachigen Whisper-Modelle.
+- [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) dient zum Kompilieren. Die Lizenztexte und Hinweise beider Projekte liegen im App-Paket unter `Contents/Resources/whisper-blood-notices.txt`.

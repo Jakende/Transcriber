@@ -6,6 +6,8 @@ struct ContentView: View {
     @EnvironmentObject private var controller: TranscriptionController
     @Environment(\.openWindow) private var openWindow
     @AppStorage("transcription.language") private var languageRaw = TranscriptLanguage.german.rawValue
+    @AppStorage("transcription.engine") private var selectedEngine = TranscriptionEngine.standard
+    @AppStorage("transcription.bloodModel") private var bloodModelRaw = WhisperModel.small.rawValue
     @AppStorage("transcription.model") private var modelRaw = WhisperModel.turbo.rawValue
     @AppStorage("transcription.timecodes") private var includeTimecodes = true
     @AppStorage("transcription.diarization") private var diarizationEnabled = true
@@ -183,22 +185,46 @@ struct ContentView: View {
                 settingsPanel(compact: compact, short: short)
                 runBar
                 Divider()
-                if controller.results.isEmpty { logPanel } else { resultAndLogPanel }
+                if controller.results.isEmpty && controller.trashedArchive.isEmpty { logPanel } else { resultAndLogPanel }
             }
             .padding(short || compact ? 14 : 22)
         }
     }
 
+    private var engine: TranscriptionEngine {
+        TranscriptionEngine.bloodAvailable ? selectedEngine : .standard
+    }
+
+    private var selectedModel: Binding<String> {
+        engine == .blood ? $bloodModelRaw : $modelRaw
+    }
+
     private func settingsPanel(compact: Bool, short: Bool) -> some View {
         Grid(alignment: .leading, horizontalSpacing: compact ? 10 : 18, verticalSpacing: short ? 7 : 10) {
+            GridRow {
+                Text("Modus")
+                Picker("Modus", selection: $selectedEngine) {
+                    Text("Standard · whisper.cpp").tag(TranscriptionEngine.standard)
+                    Text("Schnell · whisper.blood (experimentell)").tag(TranscriptionEngine.blood)
+                        .disabled(!TranscriptionEngine.bloodAvailable)
+                }
+                .labelsHidden()
+                .help(TranscriptionEngine.bloodAvailable ? "Die Modellwahl wird pro Modus gespeichert." : "Schnell benötigt Apple Silicon, macOS 15 und die gebündelte Engine.")
+                .onAppear {
+                    if !TranscriptionEngine.bloodAvailable { selectedEngine = .standard }
+                }
+            }
             GridRow {
                 Text("Sprache")
                 HStack {
                     Picker("Sprache", selection: $languageRaw) {
-                        ForEach(TranscriptLanguage.allCases) { Text($0.title).tag($0.rawValue) }
+                        ForEach(TranscriptLanguage.allCases) { language in
+                            Text(engine == .blood && language == .mixed ? "Automatisch pro Datei" : language.title)
+                                .tag(language.rawValue)
+                        }
                     }.labelsHidden()
                     if languageRaw == TranscriptLanguage.mixed.rawValue {
-                        Text("Whisper erkennt Deutsch und Englisch automatisch innerhalb der Aufnahme.")
+                        Text(engine == .blood ? "Bei Sprachwechseln können Passagen fehlen. Sprachen möglichst getrennt verarbeiten." : "Whisper erkennt Deutsch und Englisch automatisch innerhalb der Aufnahme.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -206,38 +232,48 @@ struct ContentView: View {
             }
             GridRow {
                 Text("Whisper-Modell")
-                Picker("Whisper-Modell", selection: $modelRaw) {
-                    ForEach(WhisperModel.allCases) { Text($0.title).tag($0.rawValue) }
+                Picker("Whisper-Modell", selection: selectedModel) {
+                    ForEach(engine.models) { Text($0.title).tag($0.rawValue) }
                 }.labelsHidden()
             }
-            GridRow {
-                Text("Sprecher")
-                HStack(spacing: 12) {
-                    Toggle("Sprecher erkennen", isOn: $diarizationEnabled)
-                    Picker("Anzahl", selection: $speakerRangeRaw) {
-                        ForEach(SpeakerRange.allCases) { Text($0.title).tag($0.rawValue) }
+            if engine == .blood {
+                GridRow {
+                    Text("Zeitmarken")
+                    Text("Nur grobe Zeitmarken pro Abschnitt. Keine Sprechererkennung, Wortzeitmarken oder Wörterbuchvorgaben.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                GridRow {
+                    Text("Sprecher")
+                    HStack(spacing: 12) {
+                        Toggle("Sprecher erkennen", isOn: $diarizationEnabled)
+                        Picker("Anzahl", selection: $speakerRangeRaw) {
+                            ForEach(SpeakerRange.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .disabled(!diarizationEnabled)
+                        if speakerRangeRaw == SpeakerRange.exact.rawValue {
+                            TextField("Anzahl", value: $exactCount, format: .number.grouping(.never))
+                                .frame(width: 48)
+                                .transition(.opacity)
+                                .disabled(!diarizationEnabled)
+                            Stepper("Personen", value: $exactCount, in: 1...Int.max)
+                                .labelsHidden()
+                                .disabled(!diarizationEnabled)
+                        }
+                    }.feedback(for: speakerRangeRaw)
+                }
+                GridRow {
+                    Text("Trennung")
+                    HStack {
+                        Picker("Trennung", selection: $separationRaw) {
+                            ForEach(SeparationPreset.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .disabled(!diarizationEnabled)
                     }
-                    .labelsHidden()
-                    .disabled(!diarizationEnabled)
-                    if speakerRangeRaw == SpeakerRange.exact.rawValue {
-                        TextField("Anzahl", value: $exactCount, format: .number.grouping(.never))
-                            .frame(width: 48)
-                            .transition(.opacity)
-                            .disabled(!diarizationEnabled)
-                        Stepper("Personen", value: $exactCount, in: 1...Int.max)
-                            .labelsHidden()
-                            .disabled(!diarizationEnabled)
-                    }
-                }.feedback(for: speakerRangeRaw)
-            }
-            GridRow {
-                Text("Trennung")
-                HStack {
-                    Picker("Trennung", selection: $separationRaw) {
-                        ForEach(SeparationPreset.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    .labelsHidden()
-                    .disabled(!diarizationEnabled)
                 }
             }
             GridRow {
@@ -299,8 +335,32 @@ struct ContentView: View {
                 controller.start(settings: settings)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!canRun || controller.isRunning || (diarizationEnabled && speakerRangeRaw == "exact" && exactCount < 1))
+            .disabled(!canRun || controller.isRunning || (settings.diarizationEnabled && speakerRangeRaw == "exact" && exactCount < 1))
         }
+    }
+
+    private var archiveActions: some View {
+        let missing = ResultLibraryStore.missingArchived(controller.results, archived: controller.archivedResultIDs)
+        return HStack {
+            Button(role: .destructive) {
+                controller.trashMissingArchive(missing)
+            } label: {
+                Label("Archiv: Alle ohne Quelle löschen (\(missing.count))", systemImage: "trash")
+            }
+            .disabled(missing.isEmpty || !resultSearch.isEmpty)
+            .help(resultSearch.isEmpty
+                  ? "Nur interne Bearbeitungsstände im Archiv kommen in den Papierkorb. Exporte und getrennte Laufwerke bleiben unberührt."
+                  : "Suche leeren, um das gesamte Archiv zu bereinigen.")
+            Spacer()
+            if !controller.trashedArchive.isEmpty {
+                Button("Rückgängig (\(controller.trashedArchive.count))") {
+                    controller.undoArchiveTrash()
+                }
+                .help("Die letzte Sammellöschung aus dem Papierkorb zurück ins Archiv holen.")
+            }
+        }
+        .controlSize(.small)
+        .disabled(!controller.canCleanArchive)
     }
 
     private var resultAndLogPanel: some View {
@@ -325,6 +385,7 @@ struct ContentView: View {
                 } label: { Label("Optionen", systemImage: "slider.horizontal.3") }
                 .fixedSize()
             }
+            if showArchivedResults { archiveActions }
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(visibleResults) { result in
@@ -415,10 +476,11 @@ struct ContentView: View {
 
     private var settings: TranscriptionSettings {
         TranscriptionSettings(
+            engine: engine,
             language: TranscriptLanguage(rawValue: languageRaw) ?? .german,
-            model: WhisperModel(rawValue: modelRaw) ?? .turbo,
+            model: engine.model(for: selectedModel.wrappedValue),
             includeTimecodes: includeTimecodes,
-            diarizationEnabled: diarizationEnabled,
+            diarizationEnabled: engine == .standard && diarizationEnabled,
             speakerRange: SpeakerRange(rawValue: speakerRangeRaw) ?? .automatic,
             exactCount: exactCount,
             separation: SeparationPreset(rawValue: separationRaw) ?? .normal,

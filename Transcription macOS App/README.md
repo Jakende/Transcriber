@@ -2,6 +2,14 @@
 
 Native SwiftUI-App für vollständig lokale Audio- und Video-Transkription auf Apple Silicon. Die App verwendet `whisper.cpp` mit Metal und kann Stimmen mit Silero VAD sowie SpeechBrain ECAPA-TDNN unterscheiden.
 
+## Experimenteller Schnellmodus mit whisper.blood
+
+Unter **Modus → Schnell · whisper.blood (experimentell)** stehen auf Apple Silicon ab macOS 15 die bereits enthaltenen mehrsprachigen Modelle Small und Medium zur Verfügung. Die App merkt sich die Modellwahl getrennt für beide Modi. Deutsch und Englisch lassen sich vorgeben oder automatisch erkennen. Die automatische Erkennung wählt im Schnellmodus eine Sprache pro Datei. Bei einem Sprachwechsel innerhalb der Aufnahme können ganze Passagen fehlen. Auch im Standardmodus kann das vorkommen. Wenn möglich, die Sprachabschnitte getrennt verarbeiten und den Text am Audio prüfen.
+
+Der Schnellmodus teilt die Aufnahme in Abschnitte von meist 20 bis 30 Sekunden. Im Editor und in Untertiteln gelten die Zeitmarken für den jeweiligen Abschnitt. Für feinere Zeitmarken, Turbo, Sprechererkennung, Stimmprofile und Wörterbuchvorgaben beim Erkennen bitte **Standard · whisper.cpp** wählen. Die Einstellungen des Standardmodus bleiben erhalten. Die nachträgliche Textbearbeitung und alle fünf Exportformate funktionieren in beiden Modi. Das Feld `engine` im Dokument und im Markdown zeigt den gewählten Modus.
+
+Bei einem Fehler im Schnellmodus bitte auf Standard wechseln und die Datei erneut verarbeiten. Es gibt keinen stillen Wechsel der Engine.
+
 ## Funktionen
 
 - Stapelverarbeitung per Dateiauswahl oder Drag-and-drop
@@ -63,7 +71,9 @@ Der Offline-Build lädt reproduzierbar eine ARM64-CPython-Laufzeit, gepinnte Pyt
 ./script/build_and_run.sh --bundle --no-run
 ```
 
-Jeder vollständige Build wird anschließend mit `script/verify_app_bundle.sh` auf `whisper-cli`, ffmpeg, yt-dlp, Deno, Python, beide spaCy-Modelle, das Sprechermodell und alle Whisper-Modelle geprüft. Die GitHub-Release-Pipeline führt dieselbe Prüfung vor dem Verpacken aus.
+Das Skript `script/build_whisper_blood.sh` kompiliert die [mehrsprachige Erweiterung von whisper.blood](https://github.com/Heman10x-NGU/whisper.blood/pull/12) aus Commit `476e4628caf1554b76b6a3ce05e595ec07519fcb` mit Blood 0.0.22. Quellarchiv und Compiler werden vor dem Entpacken per SHA-256 geprüft und in `.bundle-cache/blood` zwischengespeichert. Die App enthält das ausführbare Programm und `whisper-blood-notices.txt`. Bei der Nutzung sind weder Compiler noch weitere Modelldownloads erforderlich.
+
+Jeder vollständige Build wird anschließend mit `script/verify_app_bundle.sh` auf `whisper-cli`, `whisper-blood`, Lizenzhinweise, ffmpeg, yt-dlp, Deno, Python, beide spaCy-Modelle, das Sprechermodell und alle Whisper-Modelle geprüft. Die GitHub-Release-Pipeline führt dieselbe Prüfung vor dem Verpacken aus.
 
 Das App-Bundle liegt danach unter:
 
@@ -75,6 +85,10 @@ Die fertige App benötigt für Transkription, Sprechererkennung und Begriffsprü
 
 Lizenz- und Quellenhinweise stehen in `../NOTICE` und `../THIRD-PARTY-LICENSES.md` und werden in das App-Bundle kopiert.
 
+### Lokaler Integrationstest
+
+Nach dem vollständigen Build prüft `python3 script/test_whisper_blood.py` auf einem Mac mit Metal, macOS 15 oder neuer und den Systemstimmen Anna und Samantha beide Engines. Die Testdateien und Exporte liegen in einem temporären Verzeichnis. Der Test benötigt keine persönlichen Aufnahmen.
+
 ## Externe Medien und verschobene Ergebnisse
 
 Unter **Medien laden → Ordner wählen …** einen beschreibbaren Ordner auf dem verbundenen Laufwerk wählen. Mit **Danach transkribieren** und **Neben Quelldatei** bleiben Aufnahme und Exporte zusammen. Das Laufwerk bis zum Abschluss angeschlossen lassen.
@@ -82,6 +96,8 @@ Unter **Medien laden → Ordner wählen …** einen beschreibbaren Ordner auf de
 Unter **Ergebnisse → Optionen → Ordner neu verknüpfen …** nach einem Umzug den neuen Stammordner wählen. Die App durchsucht auch Unterordner, prüft eindeutige Dateinamen und die Dauer und ordnet fehlende Exporte im Ordner der Aufnahme zu. Bei Markdown prüft sie zusätzlich Textauszüge. Gleichnamige Aufnahmen mit ähnlicher Länge lassen sich allein über diese Merkmale nicht sicher unterscheiden. Bereits erreichbare Quellen werden übersprungen. Sicherungen und Änderungsberichte liegen unter `~/Library/Application Support/Transcription macOS/LinkBackups/`. Die Suche in den Ergebnissen berücksichtigt auch den Ordnerpfad.
 
 Unter **Ergebnisse → Optionen → Alle Ergebnisse mit fehlender Quelle archivieren …** zeigt die App vor der Bestätigung die Anzahl der betroffenen Ergebnisse an. Auch ausgefilterte Ergebnisse und Quellen auf getrennten Laufwerken zählen mit. Die letzte Sammelarchivierung lässt sich bis zum Beenden der App im selben Menü rückgängig machen. Über **Archiv anzeigen** lassen sich auch später einzelne Ergebnisse wiederherstellen. Die Dateien bleiben unverändert.
+
+Bei aktiviertem **Archiv anzeigen** verschiebt **Alle ohne Quelle löschen** die angezeigte Anzahl archivierter Bearbeitungsstände mit einem Klick in den macOS-Papierkorb. Die App prüft die Quellen unmittelbar vor dem Verschieben erneut. Nicht eingebundene Laufwerke unter `/Volumes`, Zugriffsfehler und nicht archivierte Ergebnisse sind ausgenommen. Bei aktiver Suche, laufender Verarbeitung oder offenen Bearbeitungsfenstern ist die Aktion gesperrt. Quelldateien, Exporte und Sicherungen bleiben erhalten. **Rückgängig** holt die letzte Gruppe bis zum Beenden der App zurück, solange sie noch im Papierkorb liegt.
 
 ## Sprecher und Stimmprofile
 
